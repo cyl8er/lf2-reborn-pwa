@@ -1,0 +1,19 @@
+{
+  "name": "lf2-pwa",
+  "version": "1.0.0",
+  "description": "Little Fighter 2 Cross-Platform PWA Remake — optimized for Android, iOS, and iPhone Duo",
+  "type": "module",
+  "scripts": {
+    "dev": "node server.mjs",
+    "start": "node server.mjs"
+  },
+  "keywords": [
+    "lf2",
+    "little-fighter-2",
+    "pwa",
+    "game",
+    "iphone-duo",
+    "html5-canvas"
+  ],
+  "license": "MIT"
+}

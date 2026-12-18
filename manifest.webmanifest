@@ -1,0 +1,27 @@
+{
+  "name": "LF2 Reborn — Cross-Platform Fighter",
+  "short_name": "LF2 Reborn",
+  "description": "Cross-platform Little Fighter 2 remake PWA with smooth touch controls, gamepad support, and iPhone Duo foldable optimization.",
+  "start_url": "./index.html",
+  "scope": "./",
+  "display": "standalone",
+  "display_override": ["window-controls-overlay", "standalone", "fullscreen"],
+  "orientation": "any",
+  "background_color": "#0b0e14",
+  "theme_color": "#0b0e14",
+  "categories": ["games", "entertainment"],
+  "icons": [
+    {
+      "src": "./icons/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "./icons/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ]
+}

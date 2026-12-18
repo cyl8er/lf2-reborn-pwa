@@ -1,0 +1,502 @@
+<!DOCTYPE html>
+<html lang="en" data-layout="standard" data-touch-visible="false" data-handed="right">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <title>LF2 Reborn — Cross-Platform Fighter PWA</title>
+  <meta name="description" content="Cross-platform Little Fighter 2 remake PWA with smooth touch controls, Bluetooth gamepad support, 120Hz smooth motion, and iPhone Duo foldable optimization." />
+  <meta name="theme-color" content="#0b0e14" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="LF2 Reborn" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <link rel="manifest" href="./manifest.webmanifest" />
+  <link rel="apple-touch-icon" href="./icons/apple-touch-icon.png" />
+  <link rel="icon" type="image/png" href="./icons/icon-192.png" />
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body>
+  <div id="app" class="app-shell">
+    <!-- Persistent Battle Canvas Backdrop (also powers live Title Demo!) -->
+    <div id="arena-container" class="arena-container">
+      <canvas id="game-canvas" aria-label="Little Fighter 2 Arena"></canvas>
+
+      <!-- In-Game Top HUD (Hinge-safe split on iPhone Duo Unfolded) -->
+      <header id="battle-hud" class="battle-hud" hidden>
+        <div class="hud-wing hud-left" id="hud-team-left"></div>
+        <div class="hud-center-gutter">
+          <div class="hud-timer-box">
+            <span id="hud-mode-tag" class="hud-mode-tag">VS</span>
+            <span id="hud-timer" class="hud-timer">00:00</span>
+          </div>
+          <div class="hud-quick-actions">
+            <button id="btn-hud-duo" class="hud-icon-btn" type="button" title="Switch Layout / Duo Mode" aria-label="Switch Layout">DUO</button>
+            <button id="btn-hud-pause" class="hud-icon-btn" type="button" title="Pause" aria-label="Pause">❚❚</button>
+          </div>
+        </div>
+        <div class="hud-wing hud-right" id="hud-team-right"></div>
+      </header>
+
+      <!-- Optional FPS Counter & Training Bar -->
+      <div id="fps-badge" class="fps-badge" hidden>60 FPS</div>
+      <div id="training-toolbar" class="training-toolbar" hidden>
+        <button id="btn-train-heal" class="chip-btn" type="button">Full HP/MP</button>
+        <button id="btn-train-item" class="chip-btn" type="button">Drop Item</button>
+        <button id="btn-train-dummy" class="chip-btn" type="button">AI Active: OFF</button>
+        <button id="btn-train-hitbox" class="chip-btn" type="button">Hitboxes</button>
+      </div>
+
+      <!-- Center Arena Banner (Wave / Round / KO / Secret Unlock) -->
+      <div id="arena-banner" class="arena-banner" hidden></div>
+    </div>
+
+    <!-- Tactile Hinge Rail (Visible in iPhone Duo Tabletop & Portrait Split Deck) -->
+    <div id="duo-hinge-rail" class="duo-hinge-rail">
+      <span id="duo-rail-badge" class="rail-badge">iPhone Duo Deck</span>
+      <div class="rail-controls">
+        <button id="btn-rail-moves" class="rail-btn" type="button">Moves</button>
+        <button id="btn-rail-layout" class="rail-btn" type="button">Layout</button>
+        <button id="btn-rail-pause" class="rail-btn rail-btn-accent" type="button">Pause</button>
+      </div>
+    </div>
+
+    <!-- Adaptive Multi-Touch Gamepad (Overlay in Landscape/Wide, Hardware Deck in Duo Tabletop/Portrait) -->
+    <section id="touch-layer" class="touch-layer" aria-label="Touch Controls" hidden>
+      <!-- Dynamic Fighter Quick-Special Ribbon -->
+      <div id="touch-quick-skills" class="touch-quick-skills"></div>
+
+      <div class="touch-controls-row">
+        <!-- Movement Wing -->
+        <div class="touch-move-wing">
+          <div id="touch-stick-zone" class="touch-stick-zone">
+            <div id="touch-stick-base" class="stick-base">
+              <div class="stick-ring-guide"></div>
+              <div id="touch-stick-knob" class="stick-knob"></div>
+            </div>
+          </div>
+          <div id="touch-dpad-zone" class="touch-dpad-zone" hidden>
+            <div class="dpad-cross">
+              <span class="dpad-arm dpad-up" data-dir="up">▲</span>
+              <span class="dpad-arm dpad-down" data-dir="down">▼</span>
+              <span class="dpad-arm dpad-left" data-dir="left">◀</span>
+              <span class="dpad-arm dpad-right" data-dir="right">▶</span>
+              <span class="dpad-center"></span>
+            </div>
+          </div>
+        </div>
+
+        <!-- Action Arcade Wing (A / J / D / SP Flick Wheel + RUN) -->
+        <div class="touch-action-wing">
+          <div id="sp-radial-wheel" class="sp-radial-wheel" hidden></div>
+          <button id="btn-touch-sp" class="arcade-btn btn-special" type="button" aria-label="Special Move Flick Wheel">
+            <span class="btn-letter">SP</span>
+            <span class="btn-sub">FLICK</span>
+          </button>
+          <button class="arcade-btn btn-run" type="button" data-touch-action="run">RUN</button>
+          <button class="arcade-btn btn-defend" type="button" data-touch-action="defend">
+            <span class="btn-letter">D</span>
+            <span class="btn-sub">DEF</span>
+          </button>
+          <button class="arcade-btn btn-jump" type="button" data-touch-action="jump">
+            <span class="btn-letter">J</span>
+            <span class="btn-sub">JMP</span>
+          </button>
+          <button class="arcade-btn btn-attack" type="button" data-touch-action="attack">
+            <span class="btn-letter">A</span>
+            <span class="btn-sub">ATK</span>
+          </button>
+        </div>
+      </div>
+    </section>
+
+    <!-- ================= SCREEN 1: TITLE MENU ================= -->
+    <main id="screen-title" class="overlay-screen title-screen">
+      <div class="title-topbar">
+        <div class="brand-chip">
+          <img src="./icons/icon-192.png" alt="LF2 Reborn emblem" class="brand-icon" />
+          <span id="device-posture-pill" class="posture-pill">Desktop</span>
+        </div>
+        <div class="title-top-actions">
+          <button id="btn-lang-toggle" class="ghost-btn" type="button">繁體中文</button>
+          <button id="btn-install-pwa" class="ghost-btn" type="button">Install App</button>
+          <button id="btn-title-settings" class="ghost-btn" type="button">Settings</button>
+        </div>
+      </div>
+
+      <div class="title-hero-grid">
+        <div class="title-brand-block">
+          <p class="eyebrow-label" data-i18n="appSubtitle">Cross-Platform Fighter PWA</p>
+          <h1 class="hero-title" data-i18n="appTitle">LF2 REBORN</h1>
+          <p class="hero-summary">
+            All 23 classic LF2 fighters and 9 iconic stages with authentic 30Hz physics, 120Hz ProMotion smooth motion, Radial Flick SP touch controls, and iPhone Duo foldable optimization.
+          </p>
+          <div class="controls-strip" data-i18n="controlsHelp">
+            Touch: Flick SP (→↑↓←) or Tap D then Dir+A/J | Keys: WASD + F(Atk) G(Jump) H(Def) + 1-4 Skills | Run+Jump = Dash Jump
+          </div>
+        </div>
+
+        <nav class="mode-menu" aria-label="Game Modes">
+          <button class="mode-card mode-card-primary" type="button" data-mode="vs">
+            <span class="mode-index">01</span>
+            <span class="mode-body">
+              <strong data-i18n="vsMode">VS Mode</strong>
+              <small data-i18n="vsDesc">1v1 to 4v4 brawls, teams, or free-for-all</small>
+            </span>
+            <span class="mode-arrow">→</span>
+          </button>
+          <button class="mode-card" type="button" data-mode="stage">
+            <span class="mode-index">02</span>
+            <span class="mode-body">
+              <strong data-i18n="stageMode">Stage Mode</strong>
+              <small data-i18n="stageDesc">Side-scrolling waves, items &amp; boss battles</small>
+            </span>
+            <span class="mode-arrow">→</span>
+          </button>
+          <button class="mode-card" type="button" data-mode="championship">
+            <span class="mode-index">03</span>
+            <span class="mode-body">
+              <strong data-i18n="championship">Championship</strong>
+              <small data-i18n="champDesc">8-fighter elimination bracket tournament</small>
+            </span>
+            <span class="mode-arrow">→</span>
+          </button>
+          <button class="mode-card" type="button" data-mode="training">
+            <span class="mode-index">04</span>
+            <span class="mode-body">
+              <strong data-i18n="training">Training Dojo</strong>
+              <small data-i18n="trainingDesc">Practice combos, specials &amp; inspect hitboxes</small>
+            </span>
+            <span class="mode-arrow">→</span>
+          </button>
+          <button class="mode-card" type="button" data-mode="demo">
+            <span class="mode-index">05</span>
+            <span class="mode-body">
+              <strong data-i18n="demoMode">Demo Battle</strong>
+              <small data-i18n="demoDesc">Watch live AI vs AI showcase match</small>
+            </span>
+            <span class="mode-arrow">→</span>
+          </button>
+        </nav>
+      </div>
+    </main>
+
+    <!-- ================= SCREEN 2: FIGHTER & STAGE SETUP ================= -->
+    <section id="screen-setup" class="overlay-screen setup-screen" hidden>
+      <header class="screen-header">
+        <button id="btn-setup-back" class="ghost-btn" type="button" data-i18n="back">Back</button>
+        <h2 id="setup-heading" class="screen-title">VS Mode Setup</h2>
+        <button id="btn-setup-start" class="primary-btn" type="button" data-i18n="startBattle">Start Fight</button>
+      </header>
+
+      <div class="setup-body">
+        <div class="setup-col-roster">
+          <div class="section-label-row">
+            <h3 data-i18n="selectFighter">Select Fighter</h3>
+            <span id="roster-count-hint" class="muted-meta">10 Fighters</span>
+          </div>
+          <div id="fighter-grid" class="fighter-grid"></div>
+        </div>
+
+        <aside class="setup-col-inspector">
+          <!-- Selected Hero Showcase + Specials -->
+          <div id="fighter-preview-card" class="inspector-panel"></div>
+
+          <!-- Match Format & AI Difficulty -->
+          <div class="inspector-panel">
+            <div id="format-group" class="option-row">
+              <label data-i18n="matchFormat">Format</label>
+              <div id="format-pills" class="pill-group">
+                <button type="button" class="seg-btn active" data-format="1v1">1v1</button>
+                <button type="button" class="seg-btn" data-format="2v2">2v2</button>
+                <button type="button" class="seg-btn" data-format="3v3">3v3</button>
+                <button type="button" class="seg-btn" data-format="1v3">1v3</button>
+                <button type="button" class="seg-btn" data-format="ffa">4P FFA</button>
+              </div>
+            </div>
+            <div class="option-row">
+              <label data-i18n="difficulty">AI Difficulty</label>
+              <div id="difficulty-pills" class="pill-group">
+                <button type="button" class="seg-btn" data-diff="easy" data-i18n="diffEasy">Easy</button>
+                <button type="button" class="seg-btn active" data-diff="normal" data-i18n="diffNormal">Normal</button>
+                <button type="button" class="seg-btn" data-diff="difficult" data-i18n="diffDifficult">Difficult</button>
+                <button type="button" class="seg-btn" data-diff="crazy" data-i18n="diffCrazy">CRAZY</button>
+              </div>
+            </div>
+          </div>
+
+          <!-- Stage Selector -->
+          <div class="inspector-panel">
+            <h3 class="panel-subhead" data-i18n="selectStage">Select Stage</h3>
+            <div id="stage-grid" class="stage-grid"></div>
+          </div>
+        </aside>
+      </div>
+    </section>
+
+    <!-- ================= MODAL: PAUSE & MOVE LIST ================= -->
+    <div id="modal-pause" class="modal-backdrop" hidden>
+      <div class="modal-card modal-pause-card">
+        <div class="modal-header">
+          <h2 data-i18n="paused">PAUSED</h2>
+          <button id="btn-pause-resume" class="primary-btn" type="button" data-i18n="resume">Resume</button>
+        </div>
+
+        <div class="pause-duo-strip">
+          <span class="muted-meta" data-i18n="duoLayoutMode">Layout / iPhone Duo Mode</span>
+          <div class="pill-group" id="pause-layout-pills">
+            <button type="button" class="seg-btn" data-layout-pick="auto">Auto</button>
+            <button type="button" class="seg-btn" data-layout-pick="standard">Full</button>
+            <button type="button" class="seg-btn" data-layout-pick="unfolded">Duo Wide</button>
+            <button type="button" class="seg-btn" data-layout-pick="tabletop">Duo Deck</button>
+          </div>
+        </div>
+
+        <div id="pause-movelist" class="pause-movelist"></div>
+
+        <div class="modal-actions-grid">
+          <button id="btn-pause-settings" class="ghost-btn" type="button" data-i18n="settings">Settings</button>
+          <button id="btn-pause-restart" class="ghost-btn" type="button" data-i18n="restart">Restart</button>
+          <button id="btn-pause-quit" class="danger-btn" type="button" data-i18n="quitMenu">Main Menu</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- ================= MODAL: MATCH RESULT / CHAMPIONSHIP ================= -->
+    <div id="modal-result" class="modal-backdrop" hidden>
+      <div class="modal-card modal-result-card">
+        <p id="result-subtitle" class="eyebrow-label">MATCH COMPLETE</p>
+        <h2 id="result-title" class="result-headline">VICTORY</h2>
+        <div id="result-details" class="result-details"></div>
+        <div id="result-bracket" class="result-bracket" hidden></div>
+        <div class="modal-actions-row">
+          <button id="btn-result-primary" class="primary-btn" type="button" data-i18n="playAgain">Rematch</button>
+          <button id="btn-result-menu" class="ghost-btn" type="button" data-i18n="quitMenu">Main Menu</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- ================= MODAL: SETTINGS ================= -->
+    <div id="modal-settings" class="modal-backdrop" hidden>
+      <div class="modal-card modal-settings-card">
+        <div class="modal-header">
+          <h2 data-i18n="settings">Settings</h2>
+          <button id="btn-settings-close" class="primary-btn" type="button">Done</button>
+        </div>
+
+        <div class="settings-tabs" role="tablist">
+          <button type="button" class="tab-btn active" data-tab="display" data-i18n="settingsDisplay">Display &amp; Duo</button>
+          <button type="button" class="tab-btn" data-tab="controls" data-i18n="settingsControls">Controls &amp; Touch</button>
+          <button type="button" class="tab-btn" data-tab="audio" data-i18n="settingsAudio">Audio</button>
+          <button type="button" class="tab-btn" data-tab="gameplay" data-i18n="settingsGameplay">Gameplay &amp; Secrets</button>
+        </div>
+
+        <div class="settings-scroll">
+          <!-- TAB 1: DISPLAY & IPHONE DUO -->
+          <div class="settings-pane" data-pane="display">
+            <div class="setting-item">
+              <div class="setting-info">
+                <strong data-i18n="duoLayoutMode">Layout / iPhone Duo Mode</strong>
+                <small data-i18n="duoLayoutHint">Adapts HUD &amp; controls for iPhone Duo folded (5.4"), unfolded (7.6"), and tabletop posture</small>
+              </div>
+              <select id="set-duoLayoutMode" class="select-input">
+                <option value="auto" data-i18n="duoAuto">Auto (Recommended)</option>
+                <option value="standard" data-i18n="duoStandard">Full Screen Overlay</option>
+                <option value="unfolded" data-i18n="duoUnfolded">iPhone Duo Wide (Hinge-Safe)</option>
+                <option value="tabletop" data-i18n="duoTabletop">iPhone Duo Tabletop Deck</option>
+                <option value="portrait" data-i18n="duoPortrait">Portrait Split Deck</option>
+              </select>
+            </div>
+
+            <div class="setting-item">
+              <div class="setting-info">
+                <strong data-i18n="smoothMotion">Smooth Motion (60/120Hz)</strong>
+                <small data-i18n="smoothMotionHint">Interpolates 30Hz LF2 logic to native ProMotion refresh rate</small>
+              </div>
+              <label class="switch"><input type="checkbox" id="set-smoothMotion" /><span></span></label>
+            </div>
+
+            <div class="setting-item">
+              <div class="setting-info">
+                <strong data-i18n="renderStyle">Render Filter</strong>
+              </div>
+              <select id="set-renderFilter" class="select-input">
+                <option value="smooth" data-i18n="filterSmooth">Smooth HD</option>
+                <option value="crisp" data-i18n="filterCrisp">Crisp Pixel</option>
+                <option value="soft" data-i18n="filterSoft">xBR-Style Soft</option>
+              </select>
+            </div>
+
+            <div class="setting-item">
+              <div class="setting-info"><strong data-i18n="shadows">Projected Ground Shadows</strong></div>
+              <label class="switch"><input type="checkbox" id="set-shadows" /><span></span></label>
+            </div>
+
+            <div class="setting-item">
+              <div class="setting-info"><strong data-i18n="screenShake">Impact Screen Shake</strong></div>
+              <label class="switch"><input type="checkbox" id="set-screenShake" /><span></span></label>
+            </div>
+
+            <div class="setting-item">
+              <div class="setting-info"><strong data-i18n="highContrast">High-Contrast Outlines</strong></div>
+              <label class="switch"><input type="checkbox" id="set-highContrast" /><span></span></label>
+            </div>
+
+            <div class="setting-item">
+              <div class="setting-info"><strong data-i18n="showFps">Show FPS &amp; Frame Counter</strong></div>
+              <label class="switch"><input type="checkbox" id="set-showFps" /><span></span></label>
+            </div>
+
+            <div class="setting-item">
+              <div class="setting-info"><strong data-i18n="showHitboxes">Hitbox / Hurtbox Inspector</strong></div>
+              <label class="switch"><input type="checkbox" id="set-showHitboxes" /><span></span></label>
+            </div>
+          </div>
+
+          <!-- TAB 2: CONTROLS & TOUCH -->
+          <div class="settings-pane" data-pane="controls" hidden>
+            <div class="setting-item">
+              <div class="setting-info"><strong data-i18n="touchVisibility">Touch Controls</strong></div>
+              <select id="set-touchVisibility" class="select-input">
+                <option value="auto" data-i18n="touchAuto">Auto (Touch Devices)</option>
+                <option value="always" data-i18n="touchAlways">Always Show</option>
+                <option value="hidden" data-i18n="touchHidden">Hidden (Keyboard / Gamepad)</option>
+              </select>
+            </div>
+
+            <div class="setting-item">
+              <div class="setting-info"><strong data-i18n="movePadStyle">Touch Movement Pad</strong></div>
+              <select id="set-movePadStyle" class="select-input">
+                <option value="stick" data-i18n="padStick">Floating Analog Stick</option>
+                <option value="dpad" data-i18n="padDpad">Classic 8-Way D-Pad</option>
+              </select>
+            </div>
+
+            <div class="setting-item">
+              <div class="setting-info"><strong data-i18n="autoRunEdge">Auto-Sprint at Stick Edge</strong></div>
+              <label class="switch"><input type="checkbox" id="set-autoRunEdge" /><span></span></label>
+            </div>
+
+            <div class="setting-item">
+              <div class="setting-info">
+                <strong data-i18n="quickSkills">Quick-Special Touch Bar</strong>
+                <small data-i18n="quickSkillsHint">One-tap hero skills alongside classic D+Dir+A/J combos</small>
+              </div>
+              <label class="switch"><input type="checkbox" id="set-quickSkills" /><span></span></label>
+            </div>
+
+            <div class="setting-item">
+              <div class="setting-info">
+                <strong data-i18n="touchOpacity">Touch Control Opacity</strong>
+                <small id="val-touchOpacity">82%</small>
+              </div>
+              <input type="range" id="set-touchOpacity" min="0.25" max="1" step="0.05" class="range-input" />
+            </div>
+
+            <div class="setting-item">
+              <div class="setting-info">
+                <strong data-i18n="touchScale">Touch Control Scale</strong>
+                <small id="val-touchScale">100%</small>
+              </div>
+              <input type="range" id="set-touchScale" min="0.8" max="1.25" step="0.05" class="range-input" />
+            </div>
+
+            <div class="setting-item">
+              <div class="setting-info"><strong data-i18n="leftHanded">Swap Left / Right Controls</strong></div>
+              <label class="switch"><input type="checkbox" id="set-leftHanded" /><span></span></label>
+            </div>
+
+            <div class="setting-item">
+              <div class="setting-info"><strong data-i18n="haptics">Haptic Feedback / Rumble</strong></div>
+              <label class="switch"><input type="checkbox" id="set-haptics" /><span></span></label>
+            </div>
+
+            <div class="gamepad-status-bar">
+              <span id="gamepad-status-text" data-i18n="noGamepad">No Bluetooth Controller Detected</span>
+            </div>
+          </div>
+
+          <!-- TAB 3: AUDIO -->
+          <div class="settings-pane" data-pane="audio" hidden>
+            <div class="setting-item">
+              <div class="setting-info">
+                <strong data-i18n="masterVol">Master Volume</strong>
+                <small id="val-masterVolume">75%</small>
+              </div>
+              <input type="range" id="set-masterVolume" min="0" max="1" step="0.05" class="range-input" />
+            </div>
+            <div class="setting-item">
+              <div class="setting-info">
+                <strong data-i18n="sfxVol">SFX Volume</strong>
+                <small id="val-sfxVolume">85%</small>
+              </div>
+              <input type="range" id="set-sfxVolume" min="0" max="1" step="0.05" class="range-input" />
+            </div>
+            <div class="setting-item">
+              <div class="setting-info">
+                <strong data-i18n="bgmVol">Music Volume</strong>
+                <small id="val-bgmVolume">45%</small>
+              </div>
+              <input type="range" id="set-bgmVolume" min="0" max="1" step="0.05" class="range-input" />
+            </div>
+          </div>
+
+          <!-- TAB 4: GAMEPLAY & SECRETS -->
+          <div class="settings-pane" data-pane="gameplay" hidden>
+            <div class="setting-item">
+              <div class="setting-info"><strong data-i18n="language">Language</strong></div>
+              <select id="set-language" class="select-input">
+                <option value="en">English</option>
+                <option value="zh">繁體中文</option>
+              </select>
+            </div>
+
+            <div class="setting-item">
+              <div class="setting-info"><strong data-i18n="difficulty">AI Difficulty</strong></div>
+              <select id="set-difficulty" class="select-input">
+                <option value="easy" data-i18n="diffEasy">Easy</option>
+                <option value="normal" data-i18n="diffNormal">Normal</option>
+                <option value="difficult" data-i18n="diffDifficult">Difficult</option>
+                <option value="crazy" data-i18n="diffCrazy">CRAZY</option>
+              </select>
+            </div>
+
+            <div class="setting-item">
+              <div class="setting-info">
+                <strong data-i18n="unlockBosses">Unlock Hidden Bosses (lf2.net)</strong>
+                <small data-i18n="unlockBossesHint">Unlocks Firzen, Julian &amp; Bat in character select</small>
+              </div>
+              <label class="switch"><input type="checkbox" id="set-unlockBosses" /><span></span></label>
+            </div>
+
+            <div class="setting-item setting-item-col">
+              <div class="setting-info">
+                <strong data-i18n="secretCodeLabel">Classic Secret Code</strong>
+              </div>
+              <div class="secret-input-row">
+                <input type="text" id="input-secret-code" class="text-input" placeholder="Type lf2.net..." autocomplete="off" />
+                <button type="button" id="btn-apply-secret" class="primary-btn" data-i18n="apply">Apply</button>
+              </div>
+              <small id="secret-feedback" class="muted-meta"></small>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- ================= MODAL: iOS / iPhone Duo INSTALL GUIDE ================= -->
+    <div id="modal-ios-install" class="modal-backdrop" hidden>
+      <div class="modal-card modal-compact">
+        <h2 data-i18n="iosInstallTitle">Install on iPhone / iPhone Duo</h2>
+        <p class="modal-copy" data-i18n="iosInstallSteps">
+          Tap the Share button in Safari, then choose "Add to Home Screen" for full-screen 120Hz offline play.
+        </p>
+        <div class="modal-actions-row">
+          <button id="btn-ios-close" class="primary-btn" type="button" data-i18n="gotIt">Got It</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script type="module" src="./src/main.js"></script>
+</body>
+</html>

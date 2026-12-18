@@ -1,0 +1,130 @@
+// iPhone Duo, Foldable, iOS & Android adaptive layout intelligence
+
+export class DuoLayoutManager {
+  constructor(settings, onLayoutChange = () => {}) {
+    this.settings = settings;
+    this.onLayoutChange = onLayoutChange;
+    this.currentLayout = 'standard';
+    this.deviceBadge = 'Desktop';
+
+    this.boundUpdate = () => this.evaluate();
+    window.addEventListener('resize', this.boundUpdate);
+    window.addEventListener('orientationchange', this.boundUpdate);
+
+    if (navigator.devicePosture && navigator.devicePosture.addEventListener) {
+      navigator.devicePosture.addEventListener('change', this.boundUpdate);
+    }
+
+    this.settings.onChange((key) => {
+      if (key === 'duoLayoutMode' || key === 'leftHanded' || key === 'touchVisibility' || key === 'touchOpacity' || key === 'touchScale' || key === '*') {
+        this.evaluate();
+      }
+    });
+
+    this.evaluate();
+  }
+
+  isTouchCapable() {
+    return (
+      'ontouchstart' in window ||
+      navigator.maxTouchPoints > 0 ||
+      window.matchMedia('(pointer: coarse)').matches
+    );
+  }
+
+  detectHardwarePosture() {
+    const w = window.innerWidth;
+    const h = window.innerHeight;
+    const minDim = Math.min(w, h);
+    const maxDim = Math.max(w, h);
+    const ratio = w / Math.max(1, h);
+    const isPortrait = h > w;
+
+    // 1. Native Foldable / Viewport Segments API (iPhone Duo tabletop / dual-screen fold)
+    const verticalSegments = window.matchMedia?.('(vertical-viewport-segments: 2)')?.matches;
+    const horizontalSegments = window.matchMedia?.('(horizontal-viewport-segments: 2)')?.matches;
+    const postureFolded = navigator.devicePosture?.type === 'folded';
+
+    if (verticalSegments || (postureFolded && isPortrait)) {
+      return { layout: 'duo-tabletop', badge: 'iPhone Duo Tabletop' };
+    }
+    if (horizontalSegments || postureFolded) {
+      return { layout: 'duo-unfolded', badge: 'iPhone Duo Dual' };
+    }
+
+    // 2. iPhone Duo Unfolded inner 7.6" display (~890x626 CSS px landscape / ~626x890 portrait, ~14.2:10)
+    const isDuoUnfoldedAspect =
+      minDim >= 560 && minDim <= 760 && maxDim >= 800 && maxDim <= 1024 && Math.abs(maxDim / minDim - 1.42) < 0.2;
+    if (isDuoUnfoldedAspect) {
+      if (isPortrait) {
+        return { layout: 'duo-tabletop', badge: 'iPhone Duo 7.6" Split' };
+      }
+      return { layout: 'duo-unfolded', badge: 'iPhone Duo 7.6" Wide' };
+    }
+
+    // 3. iPhone Duo Folded outer 5.4" (~466x678) or standard phone Portrait -> Split Deck (no thumb occlusion!)
+    if (isPortrait && w <= 760) {
+      const isDuoFolded = w >= 430 && w <= 490 && h >= 620 && h <= 730;
+      return {
+        layout: 'portrait-deck',
+        badge: isDuoFolded ? 'iPhone Duo 5.4" Folded' : 'Mobile Portrait Deck',
+      };
+    }
+
+    // 4. Landscape phone / tablet / desktop
+    if (this.isTouchCapable() && maxDim <= 1024) {
+      return { layout: 'standard', badge: 'Mobile Landscape' };
+    }
+
+    return { layout: 'standard', badge: 'Desktop / Wide' };
+  }
+
+  evaluate() {
+    const mode = this.settings.get('duoLayoutMode') || 'auto';
+    let layout = 'standard';
+    let badge = 'Desktop';
+
+    if (mode === 'auto') {
+      const detected = this.detectHardwarePosture();
+      layout = detected.layout;
+      badge = detected.badge;
+    } else if (mode === 'unfolded') {
+      layout = 'duo-unfolded';
+      badge = 'iPhone Duo Wide';
+    } else if (mode === 'tabletop') {
+      layout = 'duo-tabletop';
+      badge = 'iPhone Duo Tabletop';
+    } else if (mode === 'portrait') {
+      layout = 'portrait-deck';
+      badge = 'Split Deck';
+    } else {
+      layout = 'standard';
+      badge = 'Full Screen';
+    }
+
+    const root = document.documentElement;
+    root.dataset.layout = layout;
+    root.dataset.handed = this.settings.get('leftHanded') ? 'left' : 'right';
+
+    // Touch control visibility logic
+    const touchVis = this.settings.get('touchVisibility') || 'auto';
+    const isDeckLayout = layout === 'duo-tabletop' || layout === 'portrait-deck';
+    const showTouch =
+      touchVis === 'always' ||
+      isDeckLayout ||
+      (touchVis === 'auto' && this.isTouchCapable());
+    root.dataset.touchVisible = showTouch ? 'true' : 'false';
+
+    // CSS custom properties for user touch preferences
+    root.style.setProperty('--touch-opacity', String(this.settings.get('touchOpacity') ?? 0.82));
+    root.style.setProperty('--touch-scale', String(this.settings.get('touchScale') ?? 1.0));
+
+    const changed = layout !== this.currentLayout || badge !== this.deviceBadge;
+    this.currentLayout = layout;
+    this.deviceBadge = badge;
+
+    if (changed) {
+      this.onLayoutChange(layout, badge);
+    }
+  }
+}
