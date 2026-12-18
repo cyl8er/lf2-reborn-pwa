@@ -1,4 +1,4 @@
-const CACHE_NAME = 'lf2-reborn-pwa-v4';
+const CACHE_NAME = 'lf2-reborn-pwa-v5';
 
 const APP_SHELL = [
   './',

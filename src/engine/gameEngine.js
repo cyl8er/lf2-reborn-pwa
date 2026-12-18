@@ -599,6 +599,7 @@ export class GameEngine {
       f.stateTimer--;
       f.vx *= 0.7;
       f.vz = 0;
+      if (f.stateTimer === 16) this.onSfx('drink');
       if (f.stateTimer === 10 && f.heldItem) {
         const it = f.heldItem;
         if (it.hpRestore > 0) {
@@ -778,7 +779,10 @@ export class GameEngine {
       const speedMod = f.heldItem?.heavy ? 0.65 : 1.0;
       f.vx = moveX * f.def.runSpeed * speedMod;
       f.vz = moveZ * (f.def.runSpeedZ || 2.4) * speedMod;
-      if (this.tickCount % 7 === 0) this.spawnDust(f.x - f.facing * 12, f.z, 2);
+      if (this.tickCount % 7 === 0) {
+        this.spawnDust(f.x - f.facing * 12, f.z, 2);
+        if (f.control === 'p1') this.onSfx(Math.floor(this.tickCount / 7) % 2 === 0 ? 'step1' : 'step2');
+      }
     } else if (moveX !== 0 || moveZ !== 0) {
       this.setState(f, 'walk');
       const speedMod = f.heldItem?.heavy ? 0.68 : 1.0;
@@ -808,6 +812,7 @@ export class GameEngine {
           if (f.state === 'jump' || f.state === 'jumpAttack' || (f.state === 'dashAttack' && f.isDashJump)) {
             f.isDashJump = false;
             this.setState(f, 'crouch', 3); // Snappy grounded landing frame!
+            this.onSfx('land');
             this.spawnDust(f.x, f.z, 4);
           }
         }
@@ -896,7 +901,22 @@ export class GameEngine {
     const lang = this.settings.get('language');
     const skillLabel = lang === 'zh' ? sp.nameZh : sp.name;
     this.spawnFloatingText(f.x, f.y + 76, f.z, skillLabel, sp.color || '#f59e0b');
-    this.onSfx('special');
+    const spSfx =
+      sp.id === 'sonata_death' ? 'flute'
+        : sp.id === 'laser_eye' ? 'laser'
+          : sp.type === 'shield' ? 'shield'
+            : sp.type === 'summonWeapon' ? 'iceSword'
+              : sp.type === 'clone' ? 'clone'
+                : sp.type === 'invis' ? 'vanish'
+                  : sp.type === 'dashStrike' ? 'dashSpecial'
+                    : sp.element === 'fire' ? 'fire'
+                      : sp.element === 'ice' ? 'ice'
+                        : sp.element === 'arrow' ? 'arrow'
+                          : sp.element === 'shuriken' ? 'shuriken'
+                            : sp.element === 'dark' ? 'darkOrb'
+                              : sp.element === 'wind' ? 'slashWave'
+                                : 'special';
+    this.onSfx(spSfx);
     if (f.control === 'p1') this.onHaptic('medium');
   }
 
@@ -1255,6 +1275,7 @@ export class GameEngine {
         target.guardHp = 0;
         this.setState(target, 'hurt', 24);
         this.spawnFloatingText(target.x, target.y + 72, target.z, 'GUARD BREAK!', '#ef4444');
+        this.onSfx('guardBreak');
         this.triggerShake(7, 5);
       }
       return;
@@ -1278,11 +1299,14 @@ export class GameEngine {
       target.vx = (hit.knockbackX || 0) * 0.35;
       this.spawnBurst(target.x, target.y + 34, target.z, '#7dd3fc', 16);
       this.spawnFloatingText(target.x, target.y + 70, target.z, 'FROZEN!', '#38bdf8');
-      this.onSfx('ice');
+      this.onSfx('iceHit');
     } else if (hit.element === 'fire') {
       target.burnTimer = 45;
       this.spawnBurst(target.x, target.y + 34, target.z, '#f97316', 16);
-      this.onSfx('explosion');
+      this.onSfx('fireHit');
+    } else if (hit.element === 'arrow' || hit.element === 'shuriken' || attacker?.def?.id === 'deep' || attacker?.heldItem?.id === 'knife') {
+      this.spawnBurst(target.x, target.y + 34, target.z, '#e2e8f0', hit.heavy ? 12 : 7);
+      this.onSfx('bladeHit');
     } else {
       this.spawnBurst(target.x, target.y + 34, target.z, hit.heavy ? '#f59e0b' : '#fef08a', hit.heavy ? 12 : 7);
       this.onSfx(hit.heavy ? 'heavyHit' : 'hit');

@@ -22,6 +22,95 @@ export class DuoLayoutManager {
     });
 
     this.evaluate();
+    this.installZoomGuard();
+  }
+
+  // Prevents iOS Safari / iPhone Duo / Android double-tap zoom & stuck pinch-zoom everywhere
+  installZoomGuard() {
+    if (window.__lf2ZoomGuardInstalled) return;
+    window.__lf2ZoomGuardInstalled = true;
+
+    const block = (e) => {
+      if (e.cancelable) e.preventDefault();
+    };
+
+    // 1. Block iOS WebKit native pinch/rotate gestures
+    document.addEventListener('gesturestart', block, { passive: false });
+    document.addEventListener('gesturechange', block, { passive: false });
+    document.addEventListener('gestureend', block, { passive: false });
+
+    // 2. Block browser double-click zoom
+    document.addEventListener('dblclick', block, { passive: false });
+
+    // 3. Block multi-finger pinch zoom outside the touch gamepad (where multi-touch is handled by Pointer Events)
+    document.addEventListener(
+      'touchstart',
+      (e) => {
+        if (e.touches.length > 1 && !e.target.closest('#touch-layer')) {
+          block(e);
+        }
+      },
+      { passive: false }
+    );
+    document.addEventListener(
+      'touchmove',
+      (e) => {
+        if (e.touches.length > 1 || (e.scale !== undefined && e.scale !== 1)) {
+          block(e);
+        }
+      },
+      { passive: false }
+    );
+
+    // 4. Block iOS Safari rapid double-tap-to-zoom anywhere while preserving crisp button taps!
+    let lastTouchEnd = 0;
+    let touchStartPos = { x: 0, y: 0 };
+    document.addEventListener(
+      'touchstart',
+      (e) => {
+        if (e.touches.length === 1) {
+          touchStartPos = { x: e.touches[0].clientX, y: e.touches[0].clientY };
+        }
+      },
+      { passive: true }
+    );
+
+    document.addEventListener(
+      'touchend',
+      (e) => {
+        const now = performance.now();
+        const dt = now - lastTouchEnd;
+        lastTouchEnd = now;
+
+        // Ignore native form controls so typing/sliders stay normal
+        const target = e.target;
+        if (!target || target.closest('input, select, textarea')) return;
+
+        // Always prevent browser double-tap zoom on rapid consecutive taps (< 380ms)
+        if (dt > 0 && dt <= 380) {
+          block(e);
+          // If the user rapidly tapped a non-gameplay UI button, forward click so menus never feel unresponsive
+          const t0 = e.changedTouches?.[0];
+          const moved = t0 ? Math.hypot(t0.clientX - touchStartPos.x, t0.clientY - touchStartPos.y) : 0;
+          if (moved < 14 && !target.closest('#touch-layer')) {
+            const btn = target.closest('button, a, label');
+            if (btn && typeof btn.click === 'function') {
+              btn.click();
+            }
+          }
+        }
+      },
+      { passive: false }
+    );
+
+    // 5. Block desktop Ctrl+Wheel accidental zoom
+    document.addEventListener(
+      'wheel',
+      (e) => {
+        if (e.ctrlKey) block(e);
+      },
+      { passive: false }
+    );
   }
 
   isTouchCapable() {

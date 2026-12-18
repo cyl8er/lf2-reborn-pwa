@@ -20,6 +20,9 @@ const MIME_TYPES = {
   '.svg': 'image/svg+xml',
   '.ico': 'image/x-icon',
   '.woff2': 'font/woff2',
+  '.m4a': 'audio/mp4',
+  '.mp3': 'audio/mpeg',
+  '.wav': 'audio/wav',
 };
 
 const server = http.createServer(async (req, res) => {
@@ -48,7 +51,7 @@ const server = http.createServer(async (req, res) => {
     const contentType = MIME_TYPES[ext] || 'application/octet-stream';
     const data = await fs.readFile(fullPath);
 
-    const isMedia = ['.png', '.jpg', '.jpeg', '.svg', '.ico', '.woff2'].includes(ext);
+    const isMedia = ['.png', '.jpg', '.jpeg', '.svg', '.ico', '.woff2', '.m4a', '.mp3', '.wav'].includes(ext);
     const headers = {
       'Content-Type': contentType,
       'Cache-Control': isMedia ? 'public, max-age=86400' : 'no-cache',
