@@ -30,14 +30,74 @@ export function drawEffectFrame(ctx, effectKey, frameIdx, x, y, facing = 1, mode
   return true;
 }
 
-const WEAPON_IMG_MAP = {
-  bat: './assets/sprite/sys/weapon0.png',
-  knife: './assets/sprite/sys/weapon1.png',
-  rock: './assets/sprite/sys/weapon2.png',
-  boomerang: './assets/sprite/sys/weapon3.png',
-  milk: './assets/sprite/sys/weapon6.png',
-  beer: './assets/sprite/sys/weapon8.png',
-  ice_sword: './assets/sprite/sys/weapon9.png',
+export const WEAPON_SPRITES = {
+  bat: {
+    src: './assets/sprite/sys/weapon0.png',
+    w: 48, h: 48, row: 10,
+    groundPic: 2, groundCx: 24, groundCy: 40,
+    skyFrames: [0, 1, 2, 3, 4, 5, 6, 7],
+    wp: {
+      20: [24, 40], 21: [17, 41], 22: [12, 37], 23: [10, 33],
+      24: [10, 29], 25: [12, 23], 31: [37, 19], 32: [37, 26], 35: [29, 40],
+    },
+  },
+  rock: {
+    src: './assets/sprite/sys/weapon1.png',
+    w: 58, h: 58, row: 10,
+    heavy: true,
+    groundPic: 5, groundCx: 29, groundCy: 56,
+    skyFrames: [0, 1, 2, 3, 4, 5],
+  },
+  knife: {
+    src: './assets/sprite/sys/weapon4.png',
+    w: 48, h: 48, row: 10,
+    groundPic: 2, groundCx: 24, groundCy: 29,
+    skyFrames: [0, 1, 2, 3, 4, 5, 6, 7],
+    wp: {
+      20: [24, 40], 21: [17, 41], 22: [12, 37], 23: [10, 33],
+      24: [10, 29], 25: [12, 23], 31: [37, 19], 32: [37, 26], 35: [29, 40],
+    },
+  },
+  milk: {
+    src: './assets/sprite/sys/weapon6.png',
+    w: 48, h: 48, row: 10,
+    groundPic: 0, groundCx: 24, groundCy: 35,
+    skyFrames: [0, 1, 2, 3, 4, 5, 6, 7],
+    wp: {
+      20: [24, 40], 21: [17, 41], 22: [12, 37], 23: [10, 33],
+      24: [10, 29], 25: [12, 23], 31: [37, 19], 32: [37, 26], 35: [29, 40],
+    },
+  },
+  ice_sword: {
+    src: './assets/sprite/sys/weapon7.png',
+    w: 69, h: 69, row: 10,
+    groundPic: 2, groundCx: 36, groundCy: 56,
+    skyFrames: [0, 1, 2, 3, 4, 5, 6, 7],
+    wp: {
+      20: [34, 66], 21: [26, 63], 22: [16, 57], 23: [12, 49],
+      24: [8, 38], 25: [10, 29], 31: [61, 31], 32: [62, 38], 35: [47, 63],
+    },
+  },
+  beer: {
+    src: './assets/sprite/sys/weapon8.png',
+    w: 48, h: 48, row: 10,
+    groundPic: 0, groundCx: 24, groundCy: 35,
+    skyFrames: [0, 1, 2, 3, 4, 5, 6, 7],
+    wp: {
+      20: [24, 40], 21: [17, 41], 22: [12, 37], 23: [10, 33],
+      24: [12, 29], 25: [12, 24], 31: [33, 21], 32: [33, 25], 35: [26, 35],
+    },
+  },
+  boomerang: {
+    src: './assets/sprite/sys/weapon9.png',
+    w: 48, h: 48, row: 10,
+    groundPic: 17, groundCx: 25, groundCy: 33,
+    skyFrames: [0, 1, 2, 3, 4, 5, 6, 7],
+    wp: {
+      20: [24, 40], 21: [17, 41], 22: [12, 37], 23: [10, 33],
+      24: [10, 29], 25: [12, 23], 31: [37, 19], 32: [37, 26], 35: [29, 40],
+    },
+  },
 };
 
 function selectAnimKey(f) {
@@ -183,9 +243,9 @@ export function drawFighter(ctx, f, x, y, z, tick, highContrast = false) {
             ctx.drawImage(img, sx, sy, sheet.w, sheet.h, -cx, -cy, sheet.w, sheet.h);
           }
 
-          // Held item visual next to hand / overhead
+          // Authentic LF2 held weapon / drink / heavy boulder sprite attached to fighter hand!
           if (f.heldItem) {
-            drawHeldItemBadge(ctx, f.heldItem);
+            drawHeldWeapon(ctx, f, f.heldItem);
           }
 
           ctx.restore();
@@ -247,38 +307,76 @@ export function drawFighter(ctx, f, x, y, z, tick, highContrast = false) {
   }
 }
 
-function drawHeldItemBadge(ctx, item) {
-  ctx.save();
-  if (item.heavy) {
-    ctx.translate(0, -76);
-    ctx.fillStyle = item.color;
-    ctx.strokeStyle = '#0f172a';
-    ctx.lineWidth = 1.6;
-    ctx.beginPath();
-    ctx.arc(0, 0, 14, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.stroke();
-  } else if (item.kind === 'drink') {
-    ctx.translate(18, -36);
-    ctx.fillStyle = item.color;
-    ctx.strokeStyle = '#0f172a';
-    ctx.lineWidth = 1.3;
-    roundRect(ctx, -4, -9, 9, 15, 2);
-    ctx.fill();
-    ctx.stroke();
-    ctx.fillStyle = item.accent;
-    ctx.fillRect(-4, -4, 9, 4);
-  } else {
-    ctx.translate(18, -34);
-    ctx.rotate(-0.45);
-    ctx.fillStyle = item.color;
-    ctx.strokeStyle = '#0f172a';
-    ctx.lineWidth = 1.3;
-    roundRect(ctx, 0, -3, 28, 6, 2);
-    ctx.fill();
-    ctx.stroke();
+function drawWeaponCell(ctx, spec, pic, dx, dy) {
+  const img = getImage(spec.src);
+  if (!img) return false;
+  const cols = Math.max(1, spec.row);
+  const sx = (pic % cols) * (spec.w + 1);
+  const sy = Math.floor(pic / cols) * (spec.h + 1);
+  if (sx + spec.w > img.naturalWidth + 1 || sy + spec.h > img.naturalHeight + 1) return false;
+  ctx.drawImage(img, sx, sy, spec.w, spec.h, Math.round(dx), Math.round(dy), spec.w, spec.h);
+  return true;
+}
+
+function drawHeldWeapon(ctx, f, item) {
+  const spec = WEAPON_SPRITES[item.id];
+  if (!spec) return;
+
+  if (spec.heavy || item.heavy) {
+    // Heavy boulder held overhead (authentic LF2 heavy_obj pose!)
+    drawWeaponCell(ctx, spec, spec.groundPic, -spec.groundCx, -spec.groundCy - 46);
+    return;
   }
-  ctx.restore();
+
+  let weaponAct = 21;
+  let hx = 10;
+  let hy = -36;
+
+  if (item.kind === 'drink') {
+    if (f.state === 'drink') {
+      weaponAct = 31;
+      hx = 18;
+      hy = -54;
+    } else {
+      weaponAct = 20;
+      hx = 12;
+      hy = -34;
+    }
+  } else if (f.state === 'attack' || f.state === 'dashAttack' || f.state === 'jumpAttack') {
+    const el = f.stateElapsed || 0;
+    if (el <= 2) {
+      weaponAct = 32;
+      hx = 2;
+      hy = -56;
+    } else if (el <= 5) {
+      weaponAct = 23;
+      hx = 22;
+      hy = -34;
+    } else if (el <= 8) {
+      weaponAct = 24;
+      hx = 26;
+      hy = -28;
+    } else {
+      weaponAct = 25;
+      hx = 22;
+      hy = -22;
+    }
+  } else if (f.state === 'run') {
+    weaponAct = 22;
+    hx = 12;
+    hy = -32;
+  } else if (f.state === 'defend') {
+    weaponAct = 21;
+    hx = 11;
+    hy = -36;
+  } else {
+    weaponAct = 21;
+    hx = 10;
+    hy = -36;
+  }
+
+  const grip = spec.wp?.[weaponAct] || [Math.floor(spec.w * 0.5), spec.h - 8];
+  drawWeaponCell(ctx, spec, weaponAct, hx - grip[0], hy - grip[1]);
 }
 
 export function drawGroundItem(ctx, item, x, y, z, tick) {
@@ -293,41 +391,15 @@ export function drawGroundItem(ctx, item, x, y, z, tick) {
   ctx.ellipse(0, y, item.def.heavy ? 18 : 13, 5, 0, 0, Math.PI * 2);
   ctx.fill();
 
-  if (item.thrownByTeam) {
-    ctx.rotate((tick * 0.45) % (Math.PI * 2));
-  }
-
-  // Render classic LF2 weapon sprite cell if loaded, otherwise crisp fallback
-  const imgSrc = WEAPON_IMG_MAP[item.def.id];
-  const img = imgSrc ? getImage(imgSrc) : null;
-  if (img && img.naturalWidth >= 48) {
-    const cellW = item.def.id === 'milk' || item.def.id === 'beer' ? 32 : 47;
-    const cellH = item.def.id === 'milk' || item.def.id === 'beer' ? 36 : 47;
-    const drawW = Math.min(cellW, img.naturalWidth);
-    const drawH = Math.min(cellH, img.naturalHeight);
-    ctx.drawImage(img, 0, 0, drawW, drawH, -drawW * 0.5, -drawH + 6, drawW, drawH);
-  } else {
-    const d = item.def;
-    ctx.strokeStyle = '#0f172a';
-    ctx.lineWidth = 1.6;
-    if (d.id === 'milk' || d.id === 'beer') {
-      ctx.fillStyle = d.color;
-      roundRect(ctx, -6, -18, 12, 18, 3);
-      ctx.fill();
-      ctx.stroke();
-      ctx.fillStyle = d.accent;
-      ctx.fillRect(-6, -11, 12, 6);
-    } else if (d.id === 'rock') {
-      ctx.fillStyle = d.color;
-      ctx.beginPath();
-      ctx.arc(0, -14, 15, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.stroke();
+  const spec = WEAPON_SPRITES[item.def.id];
+  if (spec) {
+    if (item.thrownByTeam) {
+      const frames = spec.skyFrames || [0];
+      const pic = frames[Math.floor(tick / 2) % frames.length];
+      if (item.vx < 0) ctx.scale(-1, 1);
+      drawWeaponCell(ctx, spec, pic, -Math.floor(spec.w * 0.5), -Math.floor(spec.h * 0.5));
     } else {
-      ctx.fillStyle = d.color;
-      roundRect(ctx, -15, -7, 30, 6, 3);
-      ctx.fill();
-      ctx.stroke();
+      drawWeaponCell(ctx, spec, spec.groundPic, -spec.groundCx, -spec.groundCy + 4);
     }
   }
 

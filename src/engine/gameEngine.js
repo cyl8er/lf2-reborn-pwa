@@ -5,6 +5,7 @@ import { CLASSIC_EFFECTS, resolveProjectileEffectKey } from '../data/classicEffe
 import { LOGIC_HZ, GRAVITY, Z_HIT_DEPTH, ARENA_VIEW_W, clamp, boxesOverlap3D, distXZ } from './physics.js';
 import { computeAiInput } from './ai.js';
 import { preloadImages } from '../render/assetLoader.js';
+import { WEAPON_SPRITES } from '../render/spriteRenderer.js';
 
 let NEXT_UID = 1;
 
@@ -67,6 +68,9 @@ export class GameEngine {
       for (const s of def.spriteData?.sheets || []) {
         urls.push(s.src);
       }
+    }
+    for (const w of Object.values(WEAPON_SPRITES)) {
+      if (w.src) urls.push(w.src);
     }
     for (const ef of Object.values(CLASSIC_EFFECTS)) {
       if (ef.src) urls.push(ef.src);
