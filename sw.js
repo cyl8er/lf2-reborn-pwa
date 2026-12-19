@@ -1,4 +1,4 @@
-const CACHE_NAME = 'lf2-reborn-pwa-v6';
+const CACHE_NAME = 'lf2-reborn-pwa-v7';
 
 const APP_SHELL = [
   './',
@@ -11,6 +11,7 @@ const APP_SHELL = [
   './src/main.js',
   './src/data/i18n.js',
   './src/data/classicAssets.js',
+  './src/data/classicEffects.js',
   './src/data/classicThumbs.js',
   './src/data/fighters.js',
   './src/data/stages.js',

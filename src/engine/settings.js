@@ -1,9 +1,9 @@
-const STORAGE_KEY = 'lf2_reborn_settings_v1';
+const STORAGE_KEY = 'lf2_reborn_settings_v2';
 
 export const DEFAULT_SETTINGS = {
   // Display & iPhone Duo
   smoothMotion: true,       // 60/120Hz ProMotion interpolation over 30Hz deterministic logic
-  renderFilter: 'smooth',   // 'crisp' | 'smooth' | 'soft'
+  renderFilter: 'crisp',    // 'crisp' | 'smooth' | 'soft'
   shadows: true,
   screenShake: true,
   showFps: false,

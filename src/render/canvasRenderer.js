@@ -1,7 +1,8 @@
 import { ARENA_VIEW_W, ARENA_VIEW_H, lerp } from '../engine/physics.js';
 import { drawStageBackground } from './stageRenderer.js';
-import { drawFighter, drawGroundItem } from './spriteRenderer.js';
+import { drawFighter, drawGroundItem, drawEffectFrame } from './spriteRenderer.js';
 import { getImage } from './assetLoader.js';
+import { CLASSIC_EFFECTS } from '../data/classicEffects.js';
 
 export class CanvasRenderer {
   constructor(canvas, settings) {
@@ -44,7 +45,17 @@ export class CanvasRenderer {
     const scaleY = this.canvas.height / ARENA_VIEW_H;
     const scale = Math.min(scaleX, scaleY);
     const offsetX = Math.floor((this.canvas.width - ARENA_VIEW_W * scale) * 0.5);
-    const offsetY = Math.floor((this.canvas.height - ARENA_VIEW_H * scale) * 0.5);
+    const freeH = this.canvas.height - ARENA_VIEW_H * scale;
+    const layout = typeof document !== 'undefined' ? (document.documentElement.dataset.layout || 'standard') : 'standard';
+    const touchActive = typeof document !== 'undefined'
+      && document.documentElement.dataset.touchVisible === 'true'
+      && (layout === 'standard' || layout === 'duo-unfolded');
+
+    let offsetY = Math.floor(freeH * 0.5);
+    if (touchActive && freeH > 18 * this.dpr) {
+      // Shift fighting arena slightly upward below top HUD so bottom controls never overlap fighters
+      offsetY = Math.min(Math.floor(freeH * 0.24), Math.floor(48 * this.dpr));
+    }
 
     ctx.translate(offsetX, offsetY);
     ctx.scale(scale, scale);
@@ -93,9 +104,13 @@ export class CanvasRenderer {
       drawList.push({ kind: 'hazard', z: h.z + 0.5, ref: h, x: h.x - camX, y: 0 });
     }
 
+    for (const ef of engine.effects || []) {
+      drawList.push({ kind: 'effect', z: ef.z + 1.5, ref: ef, x: ef.x - camX, y: ef.y });
+    }
+
     drawList.sort((u, v) => u.z - v.z);
 
-    // 3. Classic LF2 ground shadows (uses stage's s.png shadow sprite or crisp oval!)
+    // 3. Classic LF2 ground shadows (uses stage's s.png shadow sprite or crisp oval)
     if (showShadows) {
       const shadowImg = engine.stage.shadow ? getImage(engine.stage.shadow) : null;
       ctx.save();
@@ -117,14 +132,14 @@ export class CanvasRenderer {
         } else if (entry.kind === 'projectile') {
           ctx.fillStyle = 'rgba(0, 0, 0, 0.28)';
           ctx.beginPath();
-          ctx.ellipse(entry.x, entry.z, entry.ref.radius * 0.7, 4.5, 0, 0, Math.PI * 2);
+          ctx.ellipse(entry.x, entry.z, Math.min(20, entry.ref.radius * 0.65), 4.5, 0, 0, Math.PI * 2);
           ctx.fill();
         }
       }
       ctx.restore();
     }
 
-    // 4. Entities & Stage Hazards
+    // 4. Entities, Projectiles, Hazards & Pixel-Art Effects
     for (const entry of drawList) {
       if (entry.kind === 'fighter') {
         drawFighter(ctx, entry.ref, entry.x, entry.y, entry.z, engine.tickCount, highContrast);
@@ -134,60 +149,41 @@ export class CanvasRenderer {
         drawProjectile(ctx, entry.ref, entry.x, entry.y, entry.z, engine.tickCount);
       } else if (entry.kind === 'hazard') {
         drawHazard(ctx, entry.ref, entry.x, entry.z, engine.tickCount);
+      } else if (entry.kind === 'effect') {
+        drawOneShotEffect(ctx, entry.ref, entry.x, entry.y, entry.ref.z);
       }
     }
 
-    // 5. Beams & AoE Shockwaves
+    // 5. Authentic LF2 Sprite Beams (Firen Inferno flames, Firzen Cannon, Bat Eye Laser, Critical Arrow)
     for (const b of engine.beams) {
-      const bx = b.x - camX;
-      const by = b.z - b.y;
-      const ratio = b.life / b.maxLife;
-      ctx.save();
-      ctx.globalAlpha = Math.min(1, ratio * 1.4);
-      const beamH = 34 * ratio + 10;
-      const startX = bx;
-      const endX = bx + b.facing * b.range;
-      const grad = ctx.createLinearGradient(startX, by - beamH * 0.5, startX, by + beamH * 0.5);
-      grad.addColorStop(0, b.color);
-      grad.addColorStop(0.5, b.secondaryColor || '#ffffff');
-      grad.addColorStop(1, b.color);
-      ctx.fillStyle = grad;
-      ctx.fillRect(Math.min(startX, endX), by - beamH * 0.5, Math.abs(endX - startX), beamH);
-      ctx.restore();
+      drawBeamEffect(ctx, b, b.x - camX, b.z - b.y, engine.tickCount);
     }
 
+    // Subtle thin acoustic ground pulse only (e.g. Henry Sonata rings — no filled gradient blobs)
     for (const r of engine.aoeRings) {
+      if (!r.subtleOnly) continue;
       const rx = r.x - camX;
       const ry = r.z - r.y;
       const ratio = r.life / r.maxLife;
       ctx.save();
-      ctx.globalAlpha = ratio * 0.85;
+      ctx.globalAlpha = ratio * 0.65;
       ctx.strokeStyle = r.color;
-      ctx.lineWidth = 6 * ratio + 2;
+      ctx.lineWidth = 2.2;
       ctx.beginPath();
-      ctx.ellipse(rx, ry + 18, r.radius, r.radius * 0.42, 0, 0, Math.PI * 2);
+      ctx.ellipse(rx, ry + 18, r.radius, r.radius * 0.4, 0, 0, Math.PI * 2);
       ctx.stroke();
-
-      const fillGrad = ctx.createRadialGradient(rx, ry, 4, rx, ry, r.radius);
-      fillGrad.addColorStop(0, r.secondaryColor + '55');
-      fillGrad.addColorStop(1, 'rgba(0,0,0,0)');
-      ctx.fillStyle = fillGrad;
-      ctx.beginPath();
-      ctx.arc(rx, ry, r.radius, 0, Math.PI * 2);
-      ctx.fill();
       ctx.restore();
     }
 
-    // 6. Particles
+    // 6. Ground Dust Pips (subtle pixelated dust quads)
     for (const p of engine.particles) {
       const px = p.x - camX;
       const py = p.z - p.y;
+      const sz = Math.max(2, Math.round(p.size * (0.4 + 0.6 * (p.life / p.maxLife))));
       ctx.save();
-      ctx.globalAlpha = Math.max(0, p.life / p.maxLife);
+      ctx.globalAlpha = Math.max(0, p.life / p.maxLife) * 0.7;
       ctx.fillStyle = p.color;
-      ctx.beginPath();
-      ctx.arc(px, py, p.size * (0.4 + 0.6 * (p.life / p.maxLife)), 0, Math.PI * 2);
-      ctx.fill();
+      ctx.fillRect(Math.round(px - sz * 0.5), Math.round(py - sz * 0.5), sz, sz);
       ctx.restore();
     }
 
@@ -267,131 +263,85 @@ export class CanvasRenderer {
 function drawProjectile(ctx, p, x, y, z, tick) {
   const sx = x;
   const sy = z - y;
-  ctx.save();
-  ctx.translate(sx, sy);
+  const dir = Math.sign(p.vx) || 1;
+  const effectKey = p.effectKey || (
+    p.element === 'arrow' ? 'henry_arrow1'
+      : p.element === 'shuriken' ? 'rudolf_weapon'
+        : p.element === 'bat' ? 'bat_chase2'
+          : p.element === 'ice' ? 'freeze_ball'
+            : p.element === 'fire' ? 'firen_ball'
+              : p.element === 'dark' ? 'julian_ball'
+                : 'davis_ball'
+  );
+  const age = p.age || tick + p.uid;
+  const frameIdx = Math.floor(age / 2);
 
-  if (p.element === 'arrow') {
-    ctx.scale(Math.sign(p.vx || 1), 1);
-    ctx.strokeStyle = p.color;
-    ctx.lineWidth = 3;
-    ctx.beginPath();
-    ctx.moveTo(-16, 0);
-    ctx.lineTo(14, 0);
-    ctx.stroke();
-    ctx.fillStyle = '#ffffff';
-    ctx.beginPath();
-    ctx.moveTo(16, 0);
-    ctx.lineTo(8, -4);
-    ctx.lineTo(8, 4);
-    ctx.closePath();
-    ctx.fill();
-  } else if (p.element === 'shuriken') {
-    ctx.rotate((tick * 0.7) % (Math.PI * 2));
-    ctx.fillStyle = p.color;
-    ctx.strokeStyle = '#0f172a';
-    ctx.lineWidth = 1.4;
-    for (let i = 0; i < 4; i++) {
-      ctx.rotate(Math.PI * 0.5);
-      ctx.beginPath();
-      ctx.moveTo(0, -3);
-      ctx.lineTo(12, 0);
-      ctx.lineTo(0, 3);
-      ctx.closePath();
-      ctx.fill();
-      ctx.stroke();
-    }
-  } else if (p.element === 'bat') {
-    // Flapping crimson bat swarm silhouette!
-    const flap = Math.sin(tick * 0.9 + p.uid) * 7;
-    ctx.fillStyle = '#18181b';
-    ctx.strokeStyle = '#f43f5e';
-    ctx.lineWidth = 1.6;
-    ctx.beginPath();
-    ctx.moveTo(0, 0);
-    ctx.quadraticCurveTo(-10, -10 + flap, -16, -2 + flap);
-    ctx.lineTo(-6, 4);
-    ctx.lineTo(0, 2);
-    ctx.lineTo(6, 4);
-    ctx.lineTo(16, -2 + flap);
-    ctx.quadraticCurveTo(10, -10 + flap, 0, 0);
-    ctx.closePath();
-    ctx.fill();
-    ctx.stroke();
-  } else if (p.groundWave) {
-    // Ground-crawling shockwave crest (Henry Dragon Palm, Louis Phoenix Palm, Monk Shaolin Palm)
-    ctx.scale(Math.sign(p.vx || 1), 1);
-    const grad = ctx.createLinearGradient(-22, 0, 24, -26);
-    grad.addColorStop(0, 'rgba(0,0,0,0)');
-    grad.addColorStop(0.55, p.color);
-    grad.addColorStop(1, p.secondaryColor || '#ffffff');
-    ctx.fillStyle = grad;
-    ctx.beginPath();
-    ctx.moveTo(-24, 6);
-    ctx.quadraticCurveTo(6, -30, 26, -18);
-    ctx.quadraticCurveTo(16, 4, 24, 6);
-    ctx.closePath();
-    ctx.fill();
-  } else {
-    const grad = ctx.createRadialGradient(0, 0, p.radius * 0.15, 0, 0, p.radius * 1.45);
-    grad.addColorStop(0, p.secondaryColor || '#ffffff');
-    grad.addColorStop(0.45, p.color);
-    grad.addColorStop(1, 'rgba(0,0,0,0)');
-    ctx.fillStyle = grad;
-    ctx.beginPath();
-    ctx.arc(0, 0, p.radius * 1.45, 0, Math.PI * 2);
-    ctx.fill();
-
-    ctx.fillStyle = p.secondaryColor || '#ffffff';
-    ctx.beginPath();
-    ctx.arc(0, 0, p.radius * 0.45, 0, Math.PI * 2);
-    ctx.fill();
+  if (drawEffectFrame(ctx, effectKey, frameIdx, sx, sy, dir, 'loop')) {
+    return;
   }
 
+  // Fallback crisp pixel dot only while PNG loads on very first frame
+  ctx.save();
+  ctx.fillStyle = p.color || '#ffffff';
+  ctx.fillRect(Math.round(sx - 4), Math.round(sy - 4), 8, 8);
   ctx.restore();
 }
 
 function drawHazard(ctx, h, x, z, tick) {
-  ctx.save();
-  ctx.translate(Math.round(x), Math.round(z));
   const ratio = Math.max(0, h.life / h.maxLife);
 
   if (h.kind === 'icePillar') {
-    // Rising crystalline ice spire!
-    const grow = Math.min(1, (h.maxLife - h.life) / 5);
-    const ph = h.height * grow;
-    ctx.globalAlpha = Math.min(0.92, ratio * 2.2);
-    const grad = ctx.createLinearGradient(0, -ph, 0, 0);
-    grad.addColorStop(0, '#f0f9ff');
-    grad.addColorStop(0.5, '#7dd3fc');
-    grad.addColorStop(1, '#0284c7');
-    ctx.fillStyle = grad;
-    ctx.strokeStyle = '#e0f2fe';
-    ctx.lineWidth = 2;
-    ctx.beginPath();
-    ctx.moveTo(-20, 4);
-    ctx.lineTo(-14, -ph * 0.72);
-    ctx.lineTo(0, -ph);
-    ctx.lineTo(15, -ph * 0.68);
-    ctx.lineTo(20, 4);
-    ctx.closePath();
-    ctx.fill();
-    ctx.stroke();
+    const key = h.effectKey || 'freeze_col_0';
+    const age = h.maxLife - h.life;
+    const frameIdx = h.life <= 5 ? Math.max(0, h.life - 1) : Math.min(5, Math.floor(age / 2));
+    drawEffectFrame(ctx, key, frameIdx, x, z, 1, 'loop', Math.min(1, ratio * 2.5), false);
   } else if (h.kind === 'firePatch') {
-    // Flickering ground blaze flame!
-    const flick = Math.sin(tick * 0.65 + h.uid) * 6;
-    ctx.globalAlpha = Math.min(0.95, ratio * 2.5);
-    const fh = 32 + flick;
-    const grad = ctx.createRadialGradient(0, -10, 3, 0, -12, 28);
-    grad.addColorStop(0, '#fef08a');
-    grad.addColorStop(0.45, '#f97316');
-    grad.addColorStop(1, 'rgba(239,68,68,0)');
-    ctx.fillStyle = grad;
-    ctx.beginPath();
-    ctx.moveTo(-22, 4);
-    ctx.quadraticCurveTo(-14, -fh * 0.8, 0, -fh);
-    ctx.quadraticCurveTo(14, -fh * 0.75, 22, 4);
-    ctx.closePath();
-    ctx.fill();
+    const frameIdx = Math.floor((tick + h.uid) / 2);
+    drawEffectFrame(ctx, 'firen_grd', frameIdx, x, z, 1, 'loop', Math.min(1, ratio * 2.6), true);
   }
+}
+
+function drawOneShotEffect(ctx, ef, x, y, z) {
+  const frameIdx = Math.floor(ef.age / (ef.ticksPerFrame || 2));
+  const sy = z - y;
+  const fade = ef.fade ? Math.max(0, 1 - ef.age / Math.max(1, ef.maxAge)) : 1;
+  drawEffectFrame(ctx, ef.effectKey, frameIdx, x, sy, ef.facing || 1, ef.mode || 'loop', fade, false);
+}
+
+function drawBeamEffect(ctx, b, bx, by, tick) {
+  const effectKey = b.effectKey || 'firen_flame';
+  const ef = CLASSIC_EFFECTS[effectKey];
+  if (!ef) return;
+
+  const dir = b.facing || 1;
+  const age = b.maxLife - b.life;
+  const minX = dir === 1 ? bx - 10 : bx - b.range - 10;
+
+  ctx.save();
+  ctx.beginPath();
+  ctx.rect(minX, by - 75, b.range + 24, 150);
+  ctx.clip();
+
+  if (effectKey === 'firen_flame') {
+    const step = 36;
+    const count = Math.ceil(b.range / step) + 1;
+    for (let i = 0; i < count; i++) {
+      const dist = i * step + (age * 3) % step;
+      if (dist > b.range) continue;
+      const sx = bx + dir * dist;
+      const frame = Math.min(14, Math.floor(age * 0.7) + i);
+      drawEffectFrame(ctx, 'firen_flame', frame, sx, by + 16, dir, 'loop', Math.min(1, (b.life / b.maxLife) * 1.8), true);
+    }
+  } else {
+    const step = Math.max(40, Math.round(ef.w * 0.65));
+    const count = Math.ceil(b.range / step) + 1;
+    const baseFrame = Math.floor(tick / 2);
+    for (let i = 0; i < count; i++) {
+      const sx = bx + dir * (i * step + 28);
+      drawEffectFrame(ctx, effectKey, baseFrame + i, sx, by, dir, 'loop', Math.min(1, (b.life / b.maxLife) * 1.6), true);
+    }
+  }
+
   ctx.restore();
 }
+

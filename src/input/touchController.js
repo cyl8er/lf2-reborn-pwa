@@ -289,7 +289,7 @@ export class TouchController {
       const dy = e.clientY - this.spOrigin.y;
       const dist = Math.hypot(dx, dy);
 
-      if (dist >= 16) {
+      if (dist >= 12) {
         this.spDragged = true;
         // Pick cardinal flick direction (Right=0, Up=1, Down=2, Left=3)
         if (Math.abs(dx) >= Math.abs(dy)) {
@@ -317,13 +317,15 @@ export class TouchController {
     if (!fighter) return;
     this.activeFighter = fighter;
     const specials = fighter.def.specials || [];
+    const layout = document.documentElement.dataset.layout || 'standard';
+    const isSplitDeck = layout === 'portrait-deck' || layout === 'duo-tabletop';
 
     // 1. Update sequential D-Armed golden ring on A & J buttons
     const armed = fighter.specialArmTimer > 0;
     this.atkBtn?.classList.toggle('sp-armed', armed);
     this.jmpBtn?.classList.toggle('sp-armed', armed);
 
-    // 2. Update SP Radial Wheel labels & MP readiness
+    // 2. Update Bottom-Edge SP Flick Strip & readiness
     if (this.spBtn) {
       this.spBtn.hidden = specials.length === 0;
     }
@@ -352,9 +354,9 @@ export class TouchController {
       });
     }
 
-    // 3. Update Optional One-Tap Quick-Special Ribbon (adapts column count 1..5 cleanly!)
+    // 3. Quick-Special Ribbon ONLY in Split Deck (portrait-deck / duo-tabletop) so overlay battle view is 100% unobstructed!
     if (this.quickBar) {
-      const showQuick = this.settings.get('quickSkills') !== false && specials.length > 0;
+      const showQuick = isSplitDeck && this.settings.get('quickSkills') !== false && specials.length > 0;
       this.quickBar.hidden = !showQuick;
       if (showQuick) {
         if (this.quickBar.dataset.fighterId !== fighter.id || this.quickBar.dataset.lang !== lang) {

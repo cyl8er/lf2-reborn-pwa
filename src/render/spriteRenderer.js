@@ -1,5 +1,34 @@
 import { getImage } from './assetLoader.js';
 import { FIGHTER_THUMBS } from '../data/classicThumbs.js';
+import { CLASSIC_EFFECTS } from '../data/classicEffects.js';
+
+export function drawEffectFrame(ctx, effectKey, frameIdx, x, y, facing = 1, mode = 'loop', alpha = 1, loopWrap = true) {
+  const ef = CLASSIC_EFFECTS[effectKey];
+  if (!ef) return false;
+  const frames = ef[mode] || ef.loop;
+  if (!frames || frames.length === 0) return false;
+  const img = getImage(ef.src);
+  if (!img) return false;
+
+  const idx = loopWrap
+    ? ((frameIdx % frames.length) + frames.length) % frames.length
+    : Math.max(0, Math.min(frames.length - 1, frameIdx));
+  const pic = frames[idx];
+  const colsPerRow = Math.max(1, ef.row);
+  const colIdx = pic % colsPerRow;
+  const rowIdx = Math.floor(pic / colsPerRow);
+  const sx = colIdx * (ef.w + 1);
+  const sy = rowIdx * (ef.h + 1);
+  if (sx + ef.w > img.naturalWidth + 1 || sy + ef.h > img.naturalHeight + 1) return false;
+
+  ctx.save();
+  ctx.translate(Math.round(x), Math.round(y));
+  if (facing === -1) ctx.scale(-1, 1);
+  if (alpha < 1) ctx.globalAlpha *= alpha;
+  ctx.drawImage(img, sx, sy, ef.w, ef.h, -ef.cx, -ef.cy, ef.w, ef.h);
+  ctx.restore();
+  return true;
+}
 
 const WEAPON_IMG_MAP = {
   bat: './assets/sprite/sys/weapon0.png',
@@ -102,32 +131,9 @@ export function drawFighter(ctx, f, x, y, z, tick, highContrast = false) {
     ctx.globalAlpha *= 0.58;
   }
 
-  // Special move elemental aura behind sprite
-  if (f.state === 'special' && f.activeSpecial) {
-    const auraColor = f.activeSpecial.color || f.def.aura || '#f59e0b';
-    ctx.save();
-    const grad = ctx.createRadialGradient(0, -38, 6, 0, -38, 46);
-    grad.addColorStop(0, auraColor);
-    grad.addColorStop(1, 'rgba(0,0,0,0)');
-    ctx.globalAlpha *= 0.5;
-    ctx.fillStyle = grad;
-    ctx.beginPath();
-    ctx.arc(0, -38, 46, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.restore();
-  }
-
-  // John / Knight / Jan reflective energy shield
+  // Authentic John reflective forcefield sprite
   if (f.shieldTimer > 0) {
-    ctx.save();
-    ctx.strokeStyle = '#2dd4bf';
-    ctx.fillStyle = 'rgba(45, 212, 191, 0.18)';
-    ctx.lineWidth = 2.4;
-    ctx.beginPath();
-    ctx.ellipse(0, -36, 32, 42, 0, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.stroke();
-    ctx.restore();
+    drawEffectFrame(ctx, 'john_shield', Math.floor(tick / 3), 0, 0, f.facing, 'loop', 0.9);
   }
 
   // Draw authentic classic LF2 sprite frame!
@@ -198,23 +204,9 @@ export function drawFighter(ctx, f, x, y, z, tick, highContrast = false) {
     ctx.fill();
   }
 
-  // Translucent crystal overlay when frozen (enhances readability!)
-  if (f.state === 'frozen') {
-    ctx.save();
-    ctx.fillStyle = 'rgba(125, 211, 252, 0.34)';
-    ctx.strokeStyle = '#e0f2fe';
-    ctx.lineWidth = 2;
-    ctx.beginPath();
-    ctx.moveTo(-24, 0);
-    ctx.lineTo(-27, -44);
-    ctx.lineTo(-10, -72);
-    ctx.lineTo(14, -68);
-    ctx.lineTo(26, -38);
-    ctx.lineTo(22, 0);
-    ctx.closePath();
-    ctx.fill();
-    ctx.stroke();
-    ctx.restore();
+  // Authentic LF2 burning body flames when set on fire
+  if (f.burnTimer > 0 && f.state !== 'dead') {
+    drawEffectFrame(ctx, 'firen_grd', Math.floor(tick / 2), 0, -6, 1, 'burn', 0.92);
   }
 
   ctx.restore();

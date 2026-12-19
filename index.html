@@ -62,7 +62,7 @@
 
     <!-- Adaptive Multi-Touch Gamepad (Overlay in Landscape/Wide, Hardware Deck in Duo Tabletop/Portrait) -->
     <section id="touch-layer" class="touch-layer" aria-label="Touch Controls" hidden>
-      <!-- Dynamic Fighter Quick-Special Ribbon -->
+      <!-- Dynamic Fighter Quick-Special Ribbon (Shown cleanly inside Split Deck only) -->
       <div id="touch-quick-skills" class="touch-quick-skills"></div>
 
       <div class="touch-controls-row">
@@ -85,10 +85,12 @@
           </div>
         </div>
 
-        <!-- Action Arcade Wing (A / J / D / SP Flick Wheel + RUN) -->
+        <!-- Bottom-Edge Non-Occluding SP Flick Indicator (Appears at bottom margin while holding SP) -->
+        <div id="sp-radial-wheel" class="sp-radial-wheel" hidden></div>
+
+        <!-- Action Arcade Wing (Compact low-profile corner crescent: A / J / D / SP + RUN) -->
         <div class="touch-action-wing">
-          <div id="sp-radial-wheel" class="sp-radial-wheel" hidden></div>
-          <button id="btn-touch-sp" class="arcade-btn btn-special" type="button" aria-label="Special Move Flick Wheel">
+          <button id="btn-touch-sp" class="arcade-btn btn-special" type="button" aria-label="Special Move Flick">
             <span class="btn-letter">SP</span>
             <span class="btn-sub">FLICK</span>
           </button>

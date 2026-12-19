@@ -1,6 +1,7 @@
 import { getFighterById } from '../data/fighters.js';
 import { getStageById } from '../data/stages.js';
 import { ITEMS, RANDOM_ITEM_POOL } from '../data/items.js';
+import { CLASSIC_EFFECTS, resolveProjectileEffectKey } from '../data/classicEffects.js';
 import { LOGIC_HZ, GRAVITY, Z_HIT_DEPTH, ARENA_VIEW_W, clamp, boxesOverlap3D, distXZ } from './physics.js';
 import { computeAiInput } from './ai.js';
 import { preloadImages } from '../render/assetLoader.js';
@@ -21,6 +22,7 @@ export class GameEngine {
     this.projectiles = [];
     this.items = [];
     this.hazards = []; // Persistent ground flames (Firen Blaze) & rising ice pillars (Freeze Icicle)
+    this.effects = []; // Authentic one-shot LF2 sprite animations (explosions, hits, heals, sparks)
     this.particles = [];
     this.floatingTexts = [];
     this.beams = [];
@@ -49,6 +51,7 @@ export class GameEngine {
   }
 
   preloadStageAndFighters(stage, fighterIds) {
+    if (typeof Image === 'undefined') return;
     const urls = [];
     if (stage.shadow) urls.push(stage.shadow);
     for (const l of stage.layers || []) {
@@ -65,6 +68,9 @@ export class GameEngine {
         urls.push(s.src);
       }
     }
+    for (const ef of Object.values(CLASSIC_EFFECTS)) {
+      if (ef.src) urls.push(ef.src);
+    }
     preloadImages(urls);
   }
 
@@ -75,6 +81,7 @@ export class GameEngine {
     this.projectiles = [];
     this.items = [];
     this.hazards = [];
+    this.effects = [];
     this.particles = [];
     this.floatingTexts = [];
     this.beams = [];
@@ -522,7 +529,7 @@ export class GameEngine {
       f.vz = 0;
       if (f.frozenTimer <= 0) {
         this.setState(f, 'idle');
-        this.spawnBurst(f.x, f.y + 34, f.z, '#bae6fd', 10);
+        this.spawnEffect('freeze_ball', f.x, f.y + 34, f.z, 1, 'hit', 2);
       }
       this.applyFighterPhysics(f);
       return;
@@ -530,9 +537,6 @@ export class GameEngine {
 
     if (f.burnTimer > 0) {
       f.burnTimer--;
-      if (this.tickCount % 3 === 0) {
-        this.spawnParticle(f.x + (Math.random() - 0.5) * 20, f.y + 28 + Math.random() * 20, f.z, '#f97316', 5, 14, 0, 1.8);
-      }
     }
 
     if (f.state === 'dead') {
@@ -627,6 +631,7 @@ export class GameEngine {
           f.mp = Math.min(f.maxMp, f.mp + it.mpRestore);
           this.spawnFloatingText(f.x, f.y + 62, f.z, `+${it.mpRestore} MP`, '#38bdf8');
         }
+        this.spawnEffect('heal_aura', f.x, f.y + 4, f.z, 1, 'loop', 2);
         this.onSfx('heal');
         f.heldItem.uses--;
         if (f.heldItem.uses <= 0) f.heldItem = null;
@@ -774,6 +779,8 @@ export class GameEngine {
             knockbackX: 5.5,
             knockbackY: 3.5,
             element: 'arrow',
+            effectKey: 'henry_arrow1',
+            age: 0,
             color: f.def.aura || '#fbbf24',
             secondaryColor: '#ffffff',
             chase: false,
@@ -967,7 +974,7 @@ export class GameEngine {
       case 'invis':
         dur = 12;
         f.invisTimer = sp.duration || 180;
-        this.spawnBurst(f.x, f.y + 34, f.z, '#cbd5e1', 14);
+        this.spawnEffect('rudolf_smoke', f.x, f.y, f.z, f.facing, 'loop', 2);
         break;
       case 'summonWeapon':
         dur = 16;
@@ -1054,6 +1061,8 @@ export class GameEngine {
           knockbackX: sp.knockbackX || 7,
           knockbackY: sp.knockbackY || 6.5,
           element: 'bat',
+          effectKey: 'bat_chase2',
+          age: 0,
           color: sp.color,
           secondaryColor: sp.secondaryColor,
           chase: true,
@@ -1072,17 +1081,17 @@ export class GameEngine {
       if (f.specialPhase === 16 || f.specialPhase === 48) this.onSfx('flute2');
       else if (f.specialPhase === 32 || f.specialPhase === 64) this.onSfx('flute3');
 
-      // Musical notes & harmonic aura visual pulse
+      // Musical notes & thin acoustic ring wave (no heavy gradient blob)
       if (f.specialPhase % 8 === 0) {
         const note = f.specialPhase % 16 === 0 ? '♫' : '♪';
         const nx = f.x + (Math.random() - 0.5) * 140;
         const nz = clamp(f.z + (Math.random() - 0.5) * 70, this.stage.zMin, this.stage.zMax);
         this.spawnFloatingText(nx, 55 + Math.random() * 45, nz, note, f.specialPhase % 16 === 0 ? '#fbbf24' : '#c084fc');
       }
-      if (f.specialPhase % 14 === 0) {
+      if (f.specialPhase % 16 === 0) {
         this.aoeRings.push({
-          x: f.x, y: f.y + 24, z: f.z, radius: 18, maxRadius: r,
-          color: '#c084fc', secondaryColor: '#fbbf24', life: 16, maxLife: 16,
+          x: f.x, y: f.y + 4, z: f.z, radius: 18, maxRadius: r,
+          color: 'rgba(192, 132, 252, 0.72)', life: 16, maxLife: 16, subtleOnly: true,
         });
       }
 
@@ -1095,7 +1104,6 @@ export class GameEngine {
             other.y = Math.max(other.y, 18);
           }
           other.levitateTimer = 10;
-          // Gentle pull slightly inward while floating
           other.vx = Math.sign(f.x - other.x) * 0.4;
 
           if (f.specialPhase % 14 === 0 && f.stateTimer > 6) {
@@ -1104,7 +1112,7 @@ export class GameEngine {
             other.darkHp = Math.max(other.hp, other.darkHp - Math.round(tickDmg * 0.5));
             other.hitFlashTimer = 4;
             this.spawnFloatingText(other.x, other.y + 62, other.z, `-${tickDmg}`, '#e879f9');
-            this.spawnBurst(other.x, other.y + 32, other.z, '#c084fc', 5);
+            this.spawnEffect('sflash_light', other.x, other.y + 34, other.z, 1, 'loop', 1);
           }
         }
       }
@@ -1113,6 +1121,7 @@ export class GameEngine {
       if (f.stateTimer === 2) {
         this.triggerShake(10, 7);
         this.onSfx('explosion');
+        this.spawnEffect('louis_ww', f.x, f.y + 8, f.z, 1, 'loop', 2);
         for (const other of this.fighters) {
           if (other.team === f.team || other.state === 'dead') continue;
           if (other.state === 'levitated' || distXZ(f, other) <= r) {
@@ -1137,6 +1146,7 @@ export class GameEngine {
         this.hazards.push({
           uid: NEXT_UID++,
           kind: 'icePillar',
+          effectKey: `freeze_col_${idx}`,
           ownerId: f.uid,
           team: f.team,
           x: px,
@@ -1151,7 +1161,6 @@ export class GameEngine {
           hitIds: new Set(),
         });
         this.onSfx('ice');
-        this.spawnBurst(px, 24, f.z, '#bae6fd', 10);
       }
     } else if (sp.type === 'blazeRun') {
       // === AUTHENTIC FIREN BLAZE (烈火焚身): leaves burning ground fire patches behind him! ===
@@ -1160,6 +1169,7 @@ export class GameEngine {
         this.hazards.push({
           uid: NEXT_UID++,
           kind: 'firePatch',
+          effectKey: 'firen_grd',
           ownerId: f.uid,
           team: f.team,
           x: f.x - f.facing * 14,
@@ -1173,9 +1183,6 @@ export class GameEngine {
           maxLife: 85,
           hitCooldown: new Map(),
         });
-      }
-      if (this.tickCount % 2 === 0) {
-        this.spawnParticle(f.x, 12, f.z, '#f97316', 9, 18, 0, 1.8);
       }
       this.performSpecialHitbox(f, sp, 60, 58, true);
     } else if (sp.type === 'grabSpin') {
@@ -1199,7 +1206,6 @@ export class GameEngine {
           this.setState(victim, 'hurt', 6);
           if (f.specialPhase % 6 === 0) {
             this.onSfx('whoosh');
-            // Spin damages OTHER enemies standing nearby too!
             for (const bystander of this.fighters) {
               if (bystander.team === f.team || bystander.uid === victim.uid || bystander.state === 'dead') continue;
               if (distXZ(f, bystander) < 72) {
@@ -1213,7 +1219,6 @@ export class GameEngine {
               }
             }
           }
-          // Final throw release!
           if (f.stateTimer === 2) {
             this.applyHit(f, victim, {
               damage: sp.damage || 88,
@@ -1233,12 +1238,7 @@ export class GameEngine {
       // === AUTHENTIC LOUIS ARMOR BREAK -> LOUISEX! ===
       const nextDef = getFighterById(sp.targetId || 'louisEX');
       const r = sp.radius || 145;
-      this.aoeRings.push({
-        x: f.x, y: f.y + 28, z: f.z, radius: 14, maxRadius: r,
-        color: '#fbbf24', secondaryColor: '#ffffff', life: 18, maxLife: 18,
-      });
-      this.spawnBurst(f.x, f.y + 32, f.z, '#cbd5e1', 24);
-      this.spawnBurst(f.x, f.y + 32, f.z, '#fbbf24', 18);
+      this.spawnEffect('louis_ww', f.x, f.y + 8, f.z, 1, 'loop', 2);
       this.triggerShake(12, 9);
       for (const other of this.fighters) {
         if (other.team === f.team || other.state === 'dead') continue;
@@ -1261,37 +1261,60 @@ export class GameEngine {
       this.spawnFloatingText(f.x, f.y + 82, f.z, 'LOUIS EX!', '#fbbf24');
     } else if (sp.type === 'dashStrike') {
       f.vx = f.facing * (sp.dashSpeed || 11.0);
-      if (this.tickCount % 2 === 0) {
-        this.spawnParticle(f.x - f.facing * 18, f.y + 28, f.z, sp.color, 7, 10, -f.facing * 2, 0.5);
-      }
       this.performSpecialHitbox(f, sp, 70, 64);
     } else if (sp.type === 'uppercut') {
-      if (this.tickCount % 2 === 0) {
-        this.spawnParticle(f.x + f.facing * 12, f.y + 36, f.z, sp.color, 8, 12, 0, 2.5);
-      }
       this.performSpecialHitbox(f, sp, 66, 76);
     } else if (sp.type === 'barrage' || sp.type === 'spinMove') {
       if (sp.type === 'spinMove') f.vx = f.facing * (sp.dashSpeed || 6.0);
       else if (sp.advanceSpeed) f.vx = f.facing * sp.advanceSpeed;
+      // LouisEX Phoenix Dance releases golden phoenix feather slashes mid-spin!
+      if (sp.id === 'phoenix_dance' && f.specialPhase === 10) {
+        this.spawnProjectile(f, { ...sp, speed: 11.5, damage: 26, radius: 18 }, 0);
+      }
       if (f.specialPhase % 5 === 0) {
         f.attackHitIds.clear();
         this.onSfx('swing');
         this.performSpecialHitbox(f, sp, 76, 62);
-        this.spawnParticle(f.x + f.facing * 26, f.y + 32, f.z, sp.color, 9, 8, f.facing * 3, 0);
       }
     } else if (sp.type === 'beam') {
       if (f.specialPhase === 7) {
+        const beamEffectKey =
+          sp.id === 'inferno' ? 'firen_flame'
+            : sp.id === 'firzen_cannon' ? 'firzen_ball'
+              : sp.id === 'eye_laser' ? 'bat_ball'
+                : sp.id === 'critical_shot' ? 'henry_arrow2'
+                  : 'firen_flame';
         this.beams.push({
           x: f.x + f.facing * 24,
           y: f.y + 34,
           z: f.z,
           facing: f.facing,
           range: sp.range || 240,
+          effectKey: beamEffectKey,
           color: sp.color,
           secondaryColor: sp.secondaryColor,
           life: 16,
           maxLife: 16,
         });
+        if (sp.id === 'inferno') {
+          this.hazards.push({
+            uid: NEXT_UID++,
+            kind: 'firePatch',
+            effectKey: 'firen_grd',
+            ownerId: f.uid,
+            team: f.team,
+            x: clamp(f.x + f.facing * 95, 45, this.stage.width - 45),
+            z: f.z,
+            radius: 30,
+            height: 36,
+            damage: 24,
+            knockbackX: f.facing * 5.5,
+            knockbackY: 8.0,
+            life: 70,
+            maxLife: 70,
+            hitCooldown: new Map(),
+          });
+        }
         this.triggerShake(9, 7);
         this.onSfx(sp.element === 'arrow' ? 'arrow' : 'explosion');
       }
@@ -1301,11 +1324,14 @@ export class GameEngine {
       }
     } else if (sp.type === 'aoe' && f.specialPhase === 8) {
       const r = sp.radius || 150;
-      this.aoeRings.push({
-        x: f.x, y: f.y + 24, z: f.z, radius: 10, maxRadius: r,
-        color: sp.color, secondaryColor: sp.secondaryColor, life: 18, maxLife: 18,
-      });
-      this.spawnBurst(f.x, f.y + 28, f.z, sp.color, 26);
+      if (sp.id === 'big_bang') {
+        this.spawnEffect('julian_exp', f.x, f.y + 4, f.z, f.facing, 'loop', 2);
+      } else if (sp.id === 'arctic_volcano') {
+        this.spawnEffect('firen_exp', f.x, f.y + 4, f.z, f.facing, 'loop', 2);
+        this.spawnEffect('freeze_ww', f.x, f.y + 4, f.z, -f.facing, 'loop', 2);
+      } else {
+        this.spawnEffect('firen_exp', f.x, f.y + 4, f.z, f.facing, 'loop', 2);
+      }
       this.triggerShake(12, 9);
       this.onSfx('explosion');
       for (const other of this.fighters) {
@@ -1326,6 +1352,8 @@ export class GameEngine {
       for (let i = 0; i < count; i++) {
         const dropX = clamp(f.x + f.facing * (70 + i * 68), 60, this.stage.width - 60);
         const dropZ = clamp(f.z + ((i % 3) - 1) * 36, this.stage.zMin + 10, this.stage.zMax - 10);
+        const elem = sp.id === 'jan_devils' ? 'dark' : (i % 2 === 0 ? 'fire' : 'ice');
+        const efKey = sp.id === 'jan_devils' ? 'jan_chase' : (elem === 'fire' ? 'firzen_chasef' : 'firzen_chasei');
         this.projectiles.push({
           uid: NEXT_UID++,
           ownerId: f.uid,
@@ -1343,7 +1371,9 @@ export class GameEngine {
           damage: sp.damage,
           knockbackX: sp.knockbackX,
           knockbackY: sp.knockbackY,
-          element: sp.id === 'jan_devils' ? 'dark' : (i % 2 === 0 ? 'fire' : 'ice'),
+          element: elem,
+          effectKey: efKey,
+          age: 0,
           color: sp.id === 'jan_devils' ? '#ec4899' : (i % 2 === 0 ? '#f97316' : '#38bdf8'),
           secondaryColor: '#ffffff',
           chase: false,
@@ -1353,10 +1383,7 @@ export class GameEngine {
       }
       this.triggerShake(8, 6);
     } else if (sp.type === 'shield' && f.specialPhase === 6) {
-      this.aoeRings.push({
-        x: f.x, y: f.y + 32, z: f.z, radius: 16, maxRadius: sp.radius || 78,
-        color: sp.color, secondaryColor: '#ffffff', life: 14, maxLife: 14,
-      });
+      this.spawnEffect('john_shield', f.x, f.y, f.z, f.facing, 'loop', 2);
       for (const proj of this.projectiles) {
         if (proj.team !== f.team && distXZ(f, proj) < 110) {
           proj.team = f.team;
@@ -1385,12 +1412,12 @@ export class GameEngine {
       for (const ally of targets) {
         ally.darkHp = Math.min(ally.maxHp, ally.darkHp + amt * 0.7);
         ally.hp = Math.min(ally.darkHp, ally.hp + amt);
-        this.spawnBurst(ally.x, ally.y + 34, ally.z, '#4ade80', 14);
+        this.spawnEffect('heal_aura', ally.x, ally.y + 4, ally.z, 1, 'loop', 2);
         this.spawnFloatingText(ally.x, ally.y + 66, ally.z, `+${amt} HP`, '#4ade80');
       }
       this.onSfx('heal');
     } else if (sp.type === 'teleport' && f.specialPhase === 5) {
-      this.spawnBurst(f.x, f.y + 32, f.z, sp.color, 12);
+      this.spawnEffect('rudolf_smoke', f.x, f.y, f.z, f.facing, 'loop', 2);
       const target = this.findNearestEnemy(f);
       if (target) {
         f.x = clamp(target.x - target.facing * 52, 50, this.stage.width - 50);
@@ -1407,12 +1434,12 @@ export class GameEngine {
       }
       f.prevX = f.x;
       f.prevZ = f.z;
-      this.spawnBurst(f.x, f.y + 32, f.z, sp.color, 12);
+      this.spawnEffect('rudolf_smoke', f.x, f.y, f.z, f.facing, 'loop', 2);
       this.onSfx('whoosh');
     } else if (sp.type === 'summonWeapon' && f.specialPhase === 8) {
       const weaponDef = ITEMS[sp.weaponId || 'ice_sword'];
       f.heldItem = { ...weaponDef, uses: weaponDef.uses };
-      this.spawnBurst(f.x + f.facing * 20, f.y + 34, f.z, '#bae6fd', 14);
+      this.spawnEffect('freeze_ball', f.x + f.facing * 20, f.y + 34, f.z, f.facing, 'hit', 2);
     } else if (sp.type === 'clone' && f.specialPhase === 9) {
       const maxClones = sp.count || 2;
       const existingClones = this.fighters.filter((c) => c.isClone && c.team === f.team).length;
@@ -1429,7 +1456,7 @@ export class GameEngine {
           isClone: true,
           label: 'CLONE',
         });
-        this.spawnBurst(clone.x, 34, clone.z, sp.color || '#ef4444', 14);
+        this.spawnEffect('rudolf_smoke', clone.x, 4, clone.z, f.facing, 'loop', 2);
       }
     }
 
@@ -1459,6 +1486,8 @@ export class GameEngine {
       knockbackX: sp.knockbackX || 12,
       knockbackY: sp.knockbackY || 7.5,
       element: sp.element || 'wind',
+      effectKey: resolveProjectileEffectKey(f.id, sp.id, sp.element),
+      age: 0,
       color: sp.color || '#fbbf24',
       secondaryColor: sp.secondaryColor || '#ffffff',
       groundWave: true,
@@ -1472,15 +1501,16 @@ export class GameEngine {
     const speed = sp.speed || 10.5;
     const vx = Math.cos(angleOffset) * speed * f.facing;
     const vz = Math.sin(angleOffset) * speed * 0.55;
+    const isWhirlwind = sp.id === 'whirlwind_ice';
     this.projectiles.push({
       uid: NEXT_UID++,
       ownerId: f.uid,
       team: f.team,
       x: f.x + f.facing * 28,
-      y: f.y + 34,
+      y: isWhirlwind ? 6 : f.y + 34,
       z: f.z,
       prevX: f.x + f.facing * 28,
-      prevY: f.y + 34,
+      prevY: isWhirlwind ? 6 : f.y + 34,
       prevZ: f.z,
       vx,
       vy: 0,
@@ -1490,6 +1520,9 @@ export class GameEngine {
       knockbackX: sp.knockbackX || 8,
       knockbackY: sp.knockbackY || 5.5,
       element: sp.element || 'energy',
+      effectKey: resolveProjectileEffectKey(f.id, sp.id, sp.element),
+      specialId: sp.id,
+      age: 0,
       color: sp.color || '#38bdf8',
       secondaryColor: sp.secondaryColor || '#ffffff',
       convertsProjectiles: Boolean(sp.convertsProjectiles),
@@ -1607,7 +1640,7 @@ export class GameEngine {
 
     const hitFromFront = (hit.knockbackX >= 0 && target.facing === -1) || (hit.knockbackX <= 0 && target.facing === 1);
     if (target.shieldTimer > 0 && !hit.armorPierce) {
-      this.spawnBurst(target.x, target.y + 34, target.z, '#2dd4bf', 8);
+      this.spawnEffect('spark', target.x, target.y + 38, target.z, target.facing, 'loop', 1);
       this.onSfx('block');
       return;
     }
@@ -1617,7 +1650,7 @@ export class GameEngine {
       target.hp = Math.max(1, target.hp - chip);
       target.guardHp -= hit.heavy ? 36 : 18;
       target.vx = Math.sign(hit.knockbackX || 1) * 3.5;
-      this.spawnBurst(target.x + target.facing * 18, target.y + 34, target.z, '#94a3b8', 7);
+      this.spawnEffect('spark', target.x + target.facing * 16, target.y + 38, target.z, target.facing, 'loop', 1);
       this.onSfx('block');
       if (target.guardHp <= 0) {
         target.guardHp = 0;
@@ -1645,18 +1678,18 @@ export class GameEngine {
       this.setState(target, 'frozen');
       target.frozenTimer = 46;
       target.vx = (hit.knockbackX || 0) * 0.35;
-      this.spawnBurst(target.x, target.y + 34, target.z, '#7dd3fc', 16);
+      this.spawnEffect('freeze_ball', target.x, target.y + 36, target.z, attacker?.facing || 1, 'hit', 2);
       this.spawnFloatingText(target.x, target.y + 70, target.z, 'FROZEN!', '#38bdf8');
       this.onSfx('iceHit');
     } else if (hit.element === 'fire') {
       target.burnTimer = 45;
-      this.spawnBurst(target.x, target.y + 34, target.z, '#f97316', 16);
+      this.spawnEffect('firen_grd', target.x, target.y + 8, target.z, 1, 'burn', 2);
       this.onSfx('fireHit');
     } else if (hit.element === 'arrow' || hit.element === 'shuriken' || attacker?.def?.id === 'deep' || attacker?.heldItem?.id === 'knife') {
-      this.spawnBurst(target.x, target.y + 34, target.z, '#e2e8f0', hit.heavy ? 12 : 7);
+      this.spawnEffect(hit.heavy ? 'sflash_heavy' : 'sflash_light', target.x, target.y + 38, target.z, attacker?.facing || 1, 'loop', 1);
       this.onSfx('bladeHit');
     } else {
-      this.spawnBurst(target.x, target.y + 34, target.z, hit.heavy ? '#f59e0b' : '#fef08a', hit.heavy ? 12 : 7);
+      this.spawnEffect(hit.heavy ? 'sflash_heavy' : 'sflash_light', target.x, target.y + 38, target.z, attacker?.facing || 1, 'loop', 1);
       this.onSfx(hit.heavy ? 'heavyHit' : 'hit');
     }
 
@@ -1702,10 +1735,6 @@ export class GameEngine {
       h.life--;
 
       if (h.kind === 'firePatch') {
-        if (this.tickCount % 4 === 0) {
-          this.spawnParticle(h.x + (Math.random() - 0.5) * 26, 8, h.z, '#f97316', 7, 14, 0, 1.8);
-          this.spawnParticle(h.x + (Math.random() - 0.5) * 18, 12, h.z, '#fde047', 4, 10, 0, 2.3);
-        }
         const owner = this.fighters.find((f) => f.uid === h.ownerId) || null;
         for (const f of this.fighters) {
           if (f.team === h.team || f.state === 'dead' || f.y > 22) continue;
@@ -1744,7 +1773,7 @@ export class GameEngine {
       }
 
       if (h.life <= 0) {
-        if (h.kind === 'icePillar') this.spawnBurst(h.x, 32, h.z, '#bae6fd', 10);
+        if (h.kind === 'icePillar') this.spawnEffect('freeze_ball', h.x, 32, h.z, 1, 'hit', 2);
         this.hazards.splice(i, 1);
       }
     }
@@ -1754,6 +1783,7 @@ export class GameEngine {
     for (let i = this.projectiles.length - 1; i >= 0; i--) {
       const p = this.projectiles[i];
       p.life--;
+      p.age = (p.age || 0) + 1;
 
       if (p.chase) {
         let nearest = null;
@@ -1782,12 +1812,10 @@ export class GameEngine {
       p.y += p.vy;
       p.z = clamp(p.z + p.vz, this.stage.zMin, this.stage.zMax);
 
-      if (this.tickCount % 2 === 0 && p.element !== 'bat') {
-        this.spawnParticle(p.x, p.y, p.z, p.color, p.radius * 0.35, 10, -p.vx * 0.15, (Math.random() - 0.5) * 1.2);
-      }
-
       if (p.meteor && p.y <= 10) {
-        this.spawnBurst(p.x, 14, p.z, p.color, 16);
+        const expKey = p.element === 'dark' ? 'julian_exp' : (p.element === 'ice' ? 'freeze_ball' : 'firen_exp');
+        const expMode = p.element === 'ice' ? 'hit' : 'loop';
+        this.spawnEffect(expKey, p.x, 8, p.z, Math.sign(p.vx) || 1, expMode, 2);
         this.onSfx('explosion');
         for (const f of this.fighters) {
           if (f.team !== p.team && f.state !== 'dead' && distXZ(p, f) < 64) {
@@ -1815,6 +1843,7 @@ export class GameEngine {
             q.ownerId = p.ownerId;
             q.vx = Math.sign(p.vx || 1) * 6.4;
             q.element = 'ice';
+            q.effectKey = 'freeze_ball';
             q.color = '#38bdf8';
             this.onSfx('ice');
             break;
@@ -1823,11 +1852,12 @@ export class GameEngine {
             p.ownerId = q.ownerId;
             p.vx = Math.sign(q.vx || 1) * 6.4;
             p.element = 'ice';
+            p.effectKey = 'freeze_ball';
             p.color = '#38bdf8';
             this.onSfx('ice');
             break;
           }
-          this.spawnBurst((p.x + q.x) * 0.5, (p.y + q.y) * 0.5, p.z, '#fef08a', 14);
+          this.spawnEffect('spark', (p.x + q.x) * 0.5, (p.y + q.y) * 0.5, p.z, 1, 'loop', 1);
           this.onSfx('block');
           this.projectiles.splice(i, 1);
           this.projectiles.splice(j, 1);
@@ -1858,6 +1888,11 @@ export class GameEngine {
           });
           if (!p.piercing) {
             hitSomeone = true;
+            if (p.effectKey === 'julian_ball2') {
+              this.spawnEffect('julian_exp', p.x, Math.max(8, p.y - 20), p.z, Math.sign(p.vx) || 1, 'loop', 2);
+            } else if (CLASSIC_EFFECTS[p.effectKey]?.hit) {
+              this.spawnEffect(p.effectKey, p.x, p.y, p.z, Math.sign(p.vx) || 1, 'hit', 2);
+            }
             break;
           }
         }
@@ -1990,6 +2025,11 @@ export class GameEngine {
   }
 
   updateParticlesAndEffects() {
+    for (let i = this.effects.length - 1; i >= 0; i--) {
+      const ef = this.effects[i];
+      ef.age++;
+      if (ef.age >= ef.maxAge) this.effects.splice(i, 1);
+    }
     for (let i = this.particles.length - 1; i >= 0; i--) {
       const p = this.particles[i];
       p.x += p.vx;
@@ -2098,6 +2138,27 @@ export class GameEngine {
     return best;
   }
 
+  spawnEffect(effectKey, x, y, z, facing = 1, mode = 'loop', ticksPerFrame = 2, fade = false) {
+    const ef = CLASSIC_EFFECTS[effectKey];
+    if (!ef) return;
+    const frames = ef[mode] || ef.loop;
+    if (!frames || frames.length === 0) return;
+    if (this.effects.length > 90) this.effects.shift();
+    this.effects.push({
+      uid: NEXT_UID++,
+      effectKey,
+      mode,
+      x,
+      y,
+      z,
+      facing,
+      age: 0,
+      ticksPerFrame,
+      maxAge: frames.length * ticksPerFrame,
+      fade,
+    });
+  }
+
   spawnParticle(x, y, z, color, size, life, vx = 0, vy = 0) {
     if (this.particles.length > 180) return;
     this.particles.push({ x, y, z, color, size, life, maxLife: life, vx, vy });
@@ -2113,7 +2174,7 @@ export class GameEngine {
 
   spawnDust(x, z, count = 4) {
     for (let i = 0; i < count; i++) {
-      this.spawnParticle(x + (Math.random() - 0.5) * 18, 4, z, 'rgba(226,232,240,0.65)', 5 + Math.random() * 4, 12, (Math.random() - 0.5) * 2.2, 0.8 + Math.random());
+      this.spawnParticle(x + (Math.random() - 0.5) * 18, 4, z, 'rgba(226,232,240,0.48)', 4 + Math.random() * 3, 10, (Math.random() - 0.5) * 2.0, 0.7 + Math.random());
     }
   }
 
