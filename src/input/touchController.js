@@ -324,7 +324,10 @@ export class TouchController {
     this.jmpBtn?.classList.toggle('sp-armed', armed);
 
     // 2. Update SP Radial Wheel labels & MP readiness
-    if (this.spWheel) {
+    if (this.spBtn) {
+      this.spBtn.hidden = specials.length === 0;
+    }
+    if (this.spWheel && specials.length > 0) {
       if (this.spWheel.dataset.fighterId !== fighter.id || this.spWheel.dataset.lang !== lang) {
         this.spWheel.dataset.fighterId = fighter.id;
         this.spWheel.dataset.lang = lang;
@@ -349,41 +352,46 @@ export class TouchController {
       });
     }
 
-    // 3. Update Optional One-Tap Quick-Special Ribbon
+    // 3. Update Optional One-Tap Quick-Special Ribbon (adapts column count 1..5 cleanly!)
     if (this.quickBar) {
-      if (this.quickBar.dataset.fighterId !== fighter.id || this.quickBar.dataset.lang !== lang) {
-        this.quickBar.dataset.fighterId = fighter.id;
-        this.quickBar.dataset.lang = lang;
-        this.quickBar.innerHTML = specials
-          .map(
-            (sp, idx) => `
-            <button class="quick-skill-btn" type="button" data-skill-idx="${idx}" style="--skill-color:${sp.color}">
-              <span class="qs-name">${lang === 'zh' ? sp.nameZh : sp.name}</span>
-              <span class="qs-meta">${WHEEL_DIRS[idx]?.arrow || ''} · ${sp.mpCost}</span>
-            </button>`
-          )
-          .join('');
+      const showQuick = this.settings.get('quickSkills') !== false && specials.length > 0;
+      this.quickBar.hidden = !showQuick;
+      if (showQuick) {
+        if (this.quickBar.dataset.fighterId !== fighter.id || this.quickBar.dataset.lang !== lang) {
+          this.quickBar.dataset.fighterId = fighter.id;
+          this.quickBar.dataset.lang = lang;
+          this.quickBar.style.gridTemplateColumns = `repeat(${Math.min(5, specials.length)}, minmax(0, 1fr))`;
+          this.quickBar.innerHTML = specials
+            .map(
+              (sp, idx) => `
+              <button class="quick-skill-btn" type="button" data-skill-idx="${idx}" style="--skill-color:${sp.color}">
+                <span class="qs-name">${lang === 'zh' ? sp.nameZh : sp.name}</span>
+                <span class="qs-meta">${sp.input} · ${sp.mpCost}</span>
+              </button>`
+            )
+            .join('');
 
-        this.quickBar.querySelectorAll('.quick-skill-btn').forEach((btn) => {
-          btn.addEventListener('pointerdown', (e) => {
-            e.preventDefault();
-            this.onInteract();
-            const idx = Number(btn.dataset.skillIdx);
-            this.input.triggerQuickSkill(idx);
-            btn.classList.add('pressed');
-            setTimeout(() => btn.classList.remove('pressed'), 140);
+          this.quickBar.querySelectorAll('.quick-skill-btn').forEach((btn) => {
+            btn.addEventListener('pointerdown', (e) => {
+              e.preventDefault();
+              this.onInteract();
+              const idx = Number(btn.dataset.skillIdx);
+              this.input.triggerQuickSkill(idx);
+              btn.classList.add('pressed');
+              setTimeout(() => btn.classList.remove('pressed'), 140);
+            });
           });
+        }
+
+        const btns = this.quickBar.querySelectorAll('.quick-skill-btn');
+        specials.forEach((sp, idx) => {
+          const btn = btns[idx];
+          if (!btn) return;
+          const ready = fighter.mp >= sp.mpCost;
+          btn.classList.toggle('ready', ready);
+          btn.disabled = !ready;
         });
       }
-
-      const btns = this.quickBar.querySelectorAll('.quick-skill-btn');
-      specials.forEach((sp, idx) => {
-        const btn = btns[idx];
-        if (!btn) return;
-        const ready = fighter.mp >= sp.mpCost;
-        btn.classList.toggle('ready', ready);
-        btn.disabled = !ready;
-      });
     }
   }
 }

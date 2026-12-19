@@ -33,6 +33,7 @@ function selectAnimKey(f) {
       return 'jumpAttack';
     case 'hurt':
       return 'hurt';
+    case 'levitated':
     case 'fall':
       return f.burnTimer > 0 ? 'burn' : 'fall';
     case 'lying':

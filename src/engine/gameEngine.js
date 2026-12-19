@@ -20,6 +20,7 @@ export class GameEngine {
     this.fighters = [];
     this.projectiles = [];
     this.items = [];
+    this.hazards = []; // Persistent ground flames (Firen Blaze) & rising ice pillars (Freeze Icicle)
     this.particles = [];
     this.floatingTexts = [];
     this.beams = [];
@@ -53,7 +54,11 @@ export class GameEngine {
     for (const l of stage.layers || []) {
       if (!l.rectColor && l.src) urls.push(l.src);
     }
-    for (const fid of new Set(fighterIds)) {
+    const expanded = new Set(fighterIds);
+    // Preload LouisEX sheets whenever Louis is in the match (for seamless Armor-Break transformation!)
+    if (expanded.has('louis')) expanded.add('louisEX');
+
+    for (const fid of expanded) {
       const def = getFighterById(fid);
       if (def.head) urls.push(def.head);
       for (const s of def.spriteData?.sheets || []) {
@@ -69,6 +74,7 @@ export class GameEngine {
     this.fighters = [];
     this.projectiles = [];
     this.items = [];
+    this.hazards = [];
     this.particles = [];
     this.floatingTexts = [];
     this.beams = [];
@@ -216,7 +222,7 @@ export class GameEngine {
       hp: opts.hp ?? def.maxHp,
       darkHp: opts.hp ?? def.maxHp,
       maxHp: def.maxHp,
-      mp: opts.mp ?? Math.round(def.maxMp * 0.65),
+      mp: opts.mp ?? Math.round(def.maxMp * 0.72),
       maxMp: def.maxMp,
 
       state: 'idle',
@@ -230,12 +236,14 @@ export class GameEngine {
 
       activeSpecial: null,
       specialPhase: 0,
-      specialArmTimer: 0, // Sequential one-thumb D -> Dir -> A/J window!
+      specialArmTimer: 0,
+      grabTargetUid: null,
 
       guardHp: 100,
       invulnTimer: 0,
       frozenTimer: 0,
       burnTimer: 0,
+      levitateTimer: 0,
       invisTimer: 0,
       shieldTimer: 0,
       hitFlashTimer: 0,
@@ -369,12 +377,13 @@ export class GameEngine {
     this.fighters = this.fighters.filter((f) => !(f.isClone && (f.cloneLife <= 0 || f.state === 'dead')));
 
     this.updateProjectiles();
+    this.updateHazards();
     this.updateItems();
     this.updateParticlesAndEffects();
 
     if (this.mode === 'training') {
       for (const f of this.fighters) {
-        if (f.state !== 'hurt' && f.state !== 'fall') {
+        if (f.state !== 'hurt' && f.state !== 'fall' && f.state !== 'levitated') {
           f.hp = Math.min(f.maxHp, f.hp + 1.8);
           f.darkHp = f.maxHp;
           f.mp = Math.min(f.maxMp, f.mp + 3.5);
@@ -412,7 +421,6 @@ export class GameEngine {
     f.stateElapsed = (f.stateElapsed || 0) + 1;
     if (f.isClone) f.cloneLife--;
 
-    // Timers
     if (f.invulnTimer > 0) f.invulnTimer--;
     if (f.invisTimer > 0) f.invisTimer--;
     if (f.shieldTimer > 0) f.shieldTimer--;
@@ -432,15 +440,14 @@ export class GameEngine {
 
     // Authentic LF2 HP/MP regeneration
     if (f.state !== 'dead') {
-      if (f.hp < f.darkHp && f.state !== 'hurt' && f.state !== 'burning') {
+      if (f.hp < f.darkHp && f.state !== 'hurt' && f.state !== 'burning' && f.state !== 'levitated') {
         f.hp = Math.min(f.darkHp, f.hp + 0.16);
       }
       const hpRatio = f.hp / f.maxHp;
-      const mpRegen = 0.72 + (1 - hpRatio) * 0.95;
+      const mpRegen = 0.75 + (1 - hpRatio) * 1.0;
       f.mp = Math.min(f.maxMp, f.mp + mpRegen);
     }
 
-    // Edge-triggered inputs
     const prev = f.prevInput;
     const attackPressed = inp.attack && !prev.attack;
     const jumpPressed = inp.jump && !prev.jump;
@@ -448,7 +455,6 @@ export class GameEngine {
     const leftPressed = inp.left && !prev.left;
     const rightPressed = inp.right && !prev.right;
 
-    // Double-tap Left/Right to Run
     let doubleTapRun = false;
     if (leftPressed) {
       if (f.lastTapDir === -1 && f.lastTapTimer > 0) doubleTapRun = true;
@@ -460,14 +466,11 @@ export class GameEngine {
       f.lastTapTimer = 10;
     }
 
-    // One-thumb-friendly sequential D-arm window (tap D, then direction + A or J within 0.6s!)
     if (defendPressed) {
       f.specialArmTimer = 18;
     }
 
-    // Special move resolution:
-    // 1) Direct quickSkill (from Radial Flick SP Wheel, Quick-Skill Ribbon, Keyboard 1-4, or Gamepad L2/R2)
-    // 2) Classic D + Dir + A/J (works BOTH holding D simultaneously AND sequentially tapping D then Dir+A/J!)
+    // Special Move Resolution
     let triggeredSpecial = null;
     if (inp.quickSkill >= 0 && inp.quickSkill < f.def.specials.length) {
       triggeredSpecial = f.def.specials[inp.quickSkill];
@@ -493,6 +496,24 @@ export class GameEngine {
     }
 
     f.prevInput = { ...inp };
+
+    // === LEVITATED STATE (Caught inside Henry's Sonata of the Death 魔王之樂章!) ===
+    if (f.state === 'levitated') {
+      f.levitateTimer--;
+      f.vx *= 0.82;
+      f.vz = 0;
+      // Float smoothly up to ~110px altitude and hover-bob helplessly!
+      const targetY = 105 + Math.sin(this.tickCount * 0.25 + f.uid) * 14;
+      f.y += (targetY - f.y) * 0.12;
+      f.vy = 0;
+      if (f.levitateTimer <= 0) {
+        // Flute ended or interrupted -> drop hard into fall!
+        this.setState(f, 'fall', 24);
+        f.vy = -2;
+      }
+      f.x = clamp(f.x + f.vx, 36, this.stage.width - 36);
+      return;
+    }
 
     // Frozen status
     if (f.state === 'frozen') {
@@ -521,14 +542,11 @@ export class GameEngine {
       return;
     }
 
-    // Crouch landing recovery (authentic LF2 frame 215 — 3 ticks grounded feel!)
     if (f.state === 'crouch') {
       f.stateTimer--;
       f.vx *= 0.45;
       f.vz = 0;
-      if (f.stateTimer <= 0) {
-        this.setState(f, 'idle');
-      }
+      if (f.stateTimer <= 0) this.setState(f, 'idle');
       this.applyFighterPhysics(f);
       return;
     }
@@ -537,9 +555,7 @@ export class GameEngine {
       f.stateTimer--;
       f.vx *= 0.82;
       f.vz *= 0.8;
-      if (f.stateTimer <= 0) {
-        this.setState(f, f.y > 0 ? 'jump' : 'idle');
-      }
+      if (f.stateTimer <= 0) this.setState(f, f.y > 0 ? 'jump' : 'idle');
       this.applyFighterPhysics(f);
       return;
     }
@@ -648,9 +664,14 @@ export class GameEngine {
 
     // 1. Special Move
     if (triggeredSpecial && f.mp >= triggeredSpecial.mpCost && f.state !== 'roll') {
-      this.startSpecial(f, triggeredSpecial);
-      this.applyFighterPhysics(f);
-      return;
+      // Louis Armor Break requires low HP (except in Training Dojo!)
+      if (triggeredSpecial.type === 'transform' && this.mode !== 'training' && f.hp > f.maxHp * (triggeredSpecial.hpThreshold || 0.45)) {
+        this.spawnFloatingText(f.x, f.y + 72, f.z, 'NEED HP < 45%', '#fbbf24');
+      } else {
+        this.startSpecial(f, triggeredSpecial);
+        this.applyFighterPhysics(f);
+        return;
+      }
     }
 
     // 2. Roll (Defend while running)
@@ -663,7 +684,7 @@ export class GameEngine {
       return;
     }
 
-    // 3. Defend
+    // 3. Defend (Firzen creates brief ice-shield visual while defending!)
     if (inp.defend && f.y === 0) {
       this.setState(f, 'defend');
       f.vx *= 0.6;
@@ -683,20 +704,18 @@ export class GameEngine {
       if (moveX !== 0) f.facing = moveX;
 
       if (wasRunning && !f.heldItem?.heavy) {
-        // Authentic LF2 Dash Jump: fast horizontal leap, lower vertical height!
         f.isDashJump = true;
-        f.vy = f.def.dashHeight || 11.2;
-        f.vx = f.facing * (f.def.dashDist || 11.5);
-        f.vz = moveZ * (f.def.dashDistZ || 3.0);
+        f.vy = f.def.dashHeight || 10.8;
+        f.vx = f.facing * (f.def.dashDist || 8.4);
+        f.vz = moveZ * (f.def.dashDistZ || 2.3);
         this.onSfx('whoosh');
         this.spawnDust(f.x, f.z, 6);
       } else {
-        // Authentic LF2 Standing / Walking Jump: crisp grounded arc (~0.6s)!
         f.isDashJump = false;
         const heavyMod = f.heldItem?.heavy ? 0.72 : 1.0;
-        f.vy = (f.def.jumpPower || 16.5) * heavyMod;
-        f.vx = moveX !== 0 ? moveX * (f.def.jumpDist || 6.8) * heavyMod : 0;
-        f.vz = moveZ * (f.def.jumpDistZ || 2.6) * heavyMod;
+        f.vy = (f.def.jumpPower || 16.0) * heavyMod;
+        f.vx = moveX !== 0 ? moveX * (f.def.jumpDist || 4.8) * heavyMod : 0;
+        f.vz = moveZ * (f.def.jumpDistZ || 2.0) * heavyMod;
         this.onSfx('jump');
         this.spawnDust(f.x, f.z, 4);
       }
@@ -705,7 +724,7 @@ export class GameEngine {
       return;
     }
 
-    // 5. Attack / Pick Up / Drink / Throw
+    // 5. Attack / Bow Shot / Pick Up / Drink / Throw
     if (attackPressed) {
       if (f.y === 0 && !f.heldItem) {
         const nearby = this.findNearbyItem(f);
@@ -730,44 +749,77 @@ export class GameEngine {
         return;
       }
 
-      // Airborne Attack (Jump Attack or Dash Jump Attack!)
+      // Authentic LF2 Bow Fighters (Henry & Hunter): shoot arrows on Attack when not point-blank!
+      if (f.def.rangedBow && !f.heldItem && f.state !== 'run') {
+        const nearEnemy = this.findNearestEnemy(f);
+        const pointBlank = nearEnemy && distXZ(f, nearEnemy) < 56;
+        if (!pointBlank) {
+          this.setState(f, f.y > 0 ? 'jumpAttack' : 'attack', 12);
+          f.attackHitIds.clear();
+          this.projectiles.push({
+            uid: NEXT_UID++,
+            ownerId: f.uid,
+            team: f.team,
+            x: f.x + f.facing * 24,
+            y: f.y + 38,
+            z: f.z,
+            prevX: f.x + f.facing * 24,
+            prevY: f.y + 38,
+            prevZ: f.z,
+            vx: f.facing * 12.5,
+            vy: 0,
+            vz: 0,
+            radius: 10,
+            damage: f.def.id === 'henry' ? 32 : 26,
+            knockbackX: 5.5,
+            knockbackY: 3.5,
+            element: 'arrow',
+            color: f.def.aura || '#fbbf24',
+            secondaryColor: '#ffffff',
+            chase: false,
+            life: 75,
+          });
+          this.onSfx('arrow');
+          this.applyFighterPhysics(f);
+          return;
+        }
+      }
+
       if (f.y > 0) {
         this.setState(f, f.isDashJump ? 'dashAttack' : 'jumpAttack', 11);
         f.attackHitIds.clear();
-        this.onSfx('swing');
+        this.onSfx(f.heldItem ? 'weaponSwing' : 'swing');
         this.applyFighterPhysics(f);
         return;
       }
 
-      // Ground Run Attack
       if (f.state === 'run') {
         this.setState(f, 'dashAttack', 13);
         f.vx = f.facing * (f.def.runSpeed * 1.08);
         f.attackHitIds.clear();
-        this.onSfx('swing');
+        this.onSfx(f.heldItem ? 'weaponSwing' : 'swing');
         this.applyFighterPhysics(f);
         return;
       }
 
-      // Standard 3-hit LF2 melee combo chain
       f.comboStep = (f.comboStep % 3) + 1;
       f.comboResetTimer = 22;
       this.setState(f, 'attack', f.comboStep === 3 ? 13 : 10);
-      f.vx = f.facing * (f.comboStep === 3 ? 4.2 : 2.1);
+      f.vx = f.facing * (f.comboStep === 3 ? 3.4 : 1.6);
       f.attackHitIds.clear();
-      this.onSfx('swing');
+      this.onSfx(f.heldItem ? 'weaponSwing' : 'swing');
       this.applyFighterPhysics(f);
       return;
     }
 
-    // 6. Airborne ballistic lock (authentic LF2: NO flying or steering mid-air!)
+    // 6. Airborne ballistic lock
     if (f.y > 0) {
       this.setState(f, 'jump');
       this.applyFighterPhysics(f);
       return;
     }
 
-    // 7. Ground Movement (Walk / Run / Idle)
+    // 7. Ground Movement (Authentic LF2 v2.0a pace!)
     if (moveX !== 0) f.facing = moveX;
 
     const isRunning =
@@ -778,16 +830,16 @@ export class GameEngine {
       this.setState(f, 'run');
       const speedMod = f.heldItem?.heavy ? 0.65 : 1.0;
       f.vx = moveX * f.def.runSpeed * speedMod;
-      f.vz = moveZ * (f.def.runSpeedZ || 2.4) * speedMod;
-      if (this.tickCount % 7 === 0) {
+      f.vz = moveZ * (f.def.runSpeedZ || 1.4) * speedMod;
+      if (this.tickCount % 8 === 0) {
         this.spawnDust(f.x - f.facing * 12, f.z, 2);
-        if (f.control === 'p1') this.onSfx(Math.floor(this.tickCount / 7) % 2 === 0 ? 'step1' : 'step2');
+        if (f.control === 'p1') this.onSfx(Math.floor(this.tickCount / 8) % 2 === 0 ? 'step1' : 'step2');
       }
     } else if (moveX !== 0 || moveZ !== 0) {
       this.setState(f, 'walk');
       const speedMod = f.heldItem?.heavy ? 0.68 : 1.0;
       f.vx = moveX * f.def.walkSpeed * speedMod;
-      f.vz = moveZ * (f.def.walkSpeedZ || 2.8) * speedMod;
+      f.vz = moveZ * (f.def.walkSpeedZ || 1.8) * speedMod;
     } else {
       this.setState(f, 'idle');
       f.vx *= 0.55;
@@ -811,7 +863,7 @@ export class GameEngine {
           f.vy = 0;
           if (f.state === 'jump' || f.state === 'jumpAttack' || (f.state === 'dashAttack' && f.isDashJump)) {
             f.isDashJump = false;
-            this.setState(f, 'crouch', 3); // Snappy grounded landing frame!
+            this.setState(f, 'crouch', 3);
             this.onSfx('land');
             this.spawnDust(f.x, f.z, 4);
           }
@@ -827,9 +879,13 @@ export class GameEngine {
 
   startSpecial(f, sp) {
     f.mp = Math.max(0, f.mp - sp.mpCost);
+    if (sp.hpCost && f.hp > 1) {
+      f.hp = Math.max(1, f.hp - sp.hpCost);
+    }
     f.activeSpecial = sp;
     f.specialPhase = 0;
     f.attackHitIds.clear();
+    f.grabTargetUid = null;
     f.isDashJump = false;
 
     let dur = 16;
@@ -837,25 +893,52 @@ export class GameEngine {
       case 'projectile':
       case 'multiProjectile':
       case 'chase':
+      case 'shockwave':
+      case 'twinWave':
+      case 'swarm':
         dur = 16;
         f.vx *= 0.3;
         f.vz = 0;
         break;
+      case 'flute':
+        // Authentic Henry Sonata of the Death: sustained flute channel!
+        dur = sp.duration || 84;
+        f.vx = 0;
+        f.vz = 0;
+        break;
+      case 'iceColumns':
+        dur = 22;
+        f.vx = 0;
+        f.vz = 0;
+        break;
+      case 'grabSpin':
+        dur = 26;
+        f.vx = f.facing * 7.5;
+        f.vz = 0;
+        break;
+      case 'transform':
+        dur = 22;
+        f.vx = 0;
+        f.vz = 0;
+        f.invulnTimer = 24;
+        break;
       case 'dashStrike':
       case 'blazeRun':
-        dur = sp.type === 'blazeRun' ? 28 : 18;
-        f.vx = f.facing * (sp.dashSpeed || 13.5);
+        dur = sp.type === 'blazeRun' ? 32 : 18;
+        f.vx = f.facing * (sp.dashSpeed || 10.5);
         f.vz = 0;
         break;
       case 'uppercut':
         dur = 18;
-        f.vx = f.facing * 4.5;
-        f.vy = 16.5;
+        f.vx = f.facing * 4.0;
+        f.vy = 16.0;
         break;
       case 'barrage':
       case 'spinMove':
         dur = 26;
-        f.vx = sp.type === 'spinMove' ? f.facing * (sp.dashSpeed || 8) : f.facing * 1.5;
+        f.vx = sp.type === 'spinMove'
+          ? f.facing * (sp.dashSpeed || 6.0)
+          : f.facing * (sp.advanceSpeed || 1.2);
         break;
       case 'beam':
         dur = 24;
@@ -870,7 +953,7 @@ export class GameEngine {
         break;
       case 'shield':
         dur = 16;
-        f.shieldTimer = 90;
+        f.shieldTimer = 95;
         f.vx = 0;
         break;
       case 'heal':
@@ -883,9 +966,8 @@ export class GameEngine {
         break;
       case 'invis':
         dur = 12;
-        f.invisTimer = sp.duration || 150;
+        f.invisTimer = sp.duration || 180;
         this.spawnBurst(f.x, f.y + 34, f.z, '#cbd5e1', 14);
-        this.onSfx('whoosh');
         break;
       case 'summonWeapon':
         dur = 16;
@@ -902,20 +984,23 @@ export class GameEngine {
     const skillLabel = lang === 'zh' ? sp.nameZh : sp.name;
     this.spawnFloatingText(f.x, f.y + 76, f.z, skillLabel, sp.color || '#f59e0b');
     const spSfx =
-      sp.id === 'sonata_death' ? 'flute'
-        : sp.id === 'laser_eye' ? 'laser'
+      sp.type === 'flute' ? 'flute'
+        : sp.id === 'eye_laser' ? 'laser'
           : sp.type === 'shield' ? 'shield'
             : sp.type === 'summonWeapon' ? 'iceSword'
               : sp.type === 'clone' ? 'clone'
                 : sp.type === 'invis' ? 'vanish'
-                  : sp.type === 'dashStrike' ? 'dashSpecial'
-                    : sp.element === 'fire' ? 'fire'
-                      : sp.element === 'ice' ? 'ice'
-                        : sp.element === 'arrow' ? 'arrow'
-                          : sp.element === 'shuriken' ? 'shuriken'
-                            : sp.element === 'dark' ? 'darkOrb'
-                              : sp.element === 'wind' ? 'slashWave'
-                                : 'special';
+                  : sp.type === 'shockwave' || sp.type === 'twinWave' ? 'shockwave'
+                    : sp.type === 'dashStrike' ? 'dashSpecial'
+                      : sp.type === 'iceColumns' ? 'ice'
+                        : sp.type === 'transform' ? 'explosion'
+                          : sp.element === 'fire' ? 'fire'
+                            : sp.element === 'ice' ? 'ice'
+                              : sp.element === 'arrow' ? 'arrow'
+                                : sp.element === 'shuriken' ? 'shuriken'
+                                  : sp.element === 'dark' ? 'darkOrb'
+                                    : sp.element === 'wind' ? 'slashWave'
+                                      : 'special';
     this.onSfx(spSfx);
     if (f.control === 'p1') this.onHaptic('medium');
   }
@@ -940,30 +1025,258 @@ export class GameEngine {
       }
     } else if (sp.type === 'chase' && f.specialPhase === 7) {
       this.spawnProjectile(f, sp, 0, true);
+    } else if (sp.type === 'shockwave' && f.specialPhase === 6) {
+      this.spawnShockwave(f, sp, f.facing);
+    } else if (sp.type === 'twinWave' && f.specialPhase === 6) {
+      // Authentic LF2 Louis Phoenix Palm: shockwaves shoot BOTH left AND right simultaneously!
+      this.spawnShockwave(f, sp, 1);
+      this.spawnShockwave(f, sp, -1);
+    } else if (sp.type === 'swarm' && f.specialPhase === 7) {
+      // Authentic LF2 Bat Summon Bats: 4 homing bats fanning outward!
+      const count = sp.count || 4;
+      for (let i = 0; i < count; i++) {
+        const angle = ((i - (count - 1) * 0.5) / Math.max(1, count - 1)) * 0.65;
+        this.projectiles.push({
+          uid: NEXT_UID++,
+          ownerId: f.uid,
+          team: f.team,
+          x: f.x + f.facing * 20,
+          y: f.y + 38 + (i % 2) * 16,
+          z: f.z + (i - 1.5) * 10,
+          prevX: f.x + f.facing * 20,
+          prevY: f.y + 38,
+          prevZ: f.z,
+          vx: Math.cos(angle) * (sp.speed || 7.8) * f.facing,
+          vy: (i % 2 ? 1.4 : -0.6),
+          vz: Math.sin(angle) * 3.5,
+          radius: 14,
+          damage: sp.damage || 42,
+          knockbackX: sp.knockbackX || 7,
+          knockbackY: sp.knockbackY || 6.5,
+          element: 'bat',
+          color: sp.color,
+          secondaryColor: sp.secondaryColor,
+          chase: true,
+          life: 145,
+        });
+      }
+      this.onSfx('whoosh');
+    } else if (sp.type === 'flute') {
+      // === AUTHENTIC HENRY SONATA OF THE DEATH (魔王之樂章) ===
+      // Plays 3-note flute melody continuously, levitating ALL nearby enemies into mid-air!
+      f.vx = 0;
+      f.vz = 0;
+      const r = sp.radius || 225;
+
+      // Play authentic 3-note melody progression
+      if (f.specialPhase === 16 || f.specialPhase === 48) this.onSfx('flute2');
+      else if (f.specialPhase === 32 || f.specialPhase === 64) this.onSfx('flute3');
+
+      // Musical notes & harmonic aura visual pulse
+      if (f.specialPhase % 8 === 0) {
+        const note = f.specialPhase % 16 === 0 ? '♫' : '♪';
+        const nx = f.x + (Math.random() - 0.5) * 140;
+        const nz = clamp(f.z + (Math.random() - 0.5) * 70, this.stage.zMin, this.stage.zMax);
+        this.spawnFloatingText(nx, 55 + Math.random() * 45, nz, note, f.specialPhase % 16 === 0 ? '#fbbf24' : '#c084fc');
+      }
+      if (f.specialPhase % 14 === 0) {
+        this.aoeRings.push({
+          x: f.x, y: f.y + 24, z: f.z, radius: 18, maxRadius: r,
+          color: '#c084fc', secondaryColor: '#fbbf24', life: 16, maxLife: 16,
+        });
+      }
+
+      // Levitate all enemies inside range & deal rhythmic tick damage!
+      for (const other of this.fighters) {
+        if (other.team === f.team || other.state === 'dead') continue;
+        if (distXZ(f, other) <= r) {
+          if (other.state !== 'levitated') {
+            this.setState(other, 'levitated');
+            other.y = Math.max(other.y, 18);
+          }
+          other.levitateTimer = 10;
+          // Gentle pull slightly inward while floating
+          other.vx = Math.sign(f.x - other.x) * 0.4;
+
+          if (f.specialPhase % 14 === 0 && f.stateTimer > 6) {
+            const tickDmg = sp.damage || 14;
+            other.hp = Math.max(1, other.hp - tickDmg);
+            other.darkHp = Math.max(other.hp, other.darkHp - Math.round(tickDmg * 0.5));
+            other.hitFlashTimer = 4;
+            this.spawnFloatingText(other.x, other.y + 62, other.z, `-${tickDmg}`, '#e879f9');
+            this.spawnBurst(other.x, other.y + 32, other.z, '#c084fc', 5);
+          }
+        }
+      }
+
+      // Climax finale burst blasts all levitated victims outward & slams them down!
+      if (f.stateTimer === 2) {
+        this.triggerShake(10, 7);
+        this.onSfx('explosion');
+        for (const other of this.fighters) {
+          if (other.team === f.team || other.state === 'dead') continue;
+          if (other.state === 'levitated' || distXZ(f, other) <= r) {
+            other.levitateTimer = 0;
+            const dir = other.x >= f.x ? 1 : -1;
+            this.applyHit(f, other, {
+              damage: 46,
+              knockbackX: dir * (sp.knockbackX || 11.5),
+              knockbackY: sp.knockbackY || 10.5,
+              element: 'wind',
+              armorPierce: true,
+              heavy: true,
+            });
+          }
+        }
+      }
+    } else if (sp.type === 'iceColumns') {
+      // === AUTHENTIC FREEZE ICICLE (冰柱): 3 rising ice pillars marching forward! ===
+      const idx = f.specialPhase === 5 ? 0 : f.specialPhase === 10 ? 1 : f.specialPhase === 15 ? 2 : -1;
+      if (idx >= 0) {
+        const px = clamp(f.x + f.facing * (72 + idx * 68), 45, this.stage.width - 45);
+        this.hazards.push({
+          uid: NEXT_UID++,
+          kind: 'icePillar',
+          ownerId: f.uid,
+          team: f.team,
+          x: px,
+          z: f.z,
+          radius: 34,
+          height: 92,
+          damage: sp.damage || 72,
+          knockbackX: f.facing * (sp.knockbackX || 6.5),
+          knockbackY: sp.knockbackY || 11.5,
+          life: 36,
+          maxLife: 36,
+          hitIds: new Set(),
+        });
+        this.onSfx('ice');
+        this.spawnBurst(px, 24, f.z, '#bae6fd', 10);
+      }
+    } else if (sp.type === 'blazeRun') {
+      // === AUTHENTIC FIREN BLAZE (烈火焚身): leaves burning ground fire patches behind him! ===
+      f.vx = f.facing * (sp.dashSpeed || 8.8);
+      if (f.specialPhase % 5 === 0) {
+        this.hazards.push({
+          uid: NEXT_UID++,
+          kind: 'firePatch',
+          ownerId: f.uid,
+          team: f.team,
+          x: f.x - f.facing * 14,
+          z: f.z,
+          radius: 28,
+          height: 36,
+          damage: 28,
+          knockbackX: f.facing * 5.5,
+          knockbackY: 8.5,
+          life: 85,
+          maxLife: 85,
+          hitCooldown: new Map(),
+        });
+      }
+      if (this.tickCount % 2 === 0) {
+        this.spawnParticle(f.x, 12, f.z, '#f97316', 9, 18, 0, 1.8);
+      }
+      this.performSpecialHitbox(f, sp, 60, 58, true);
+    } else if (sp.type === 'grabSpin') {
+      // === AUTHENTIC LOUIS WHIRLWIND THROW (旋風摔) ===
+      if (f.specialPhase <= 6 && !f.grabTargetUid) {
+        f.vx = f.facing * 7.5;
+        const near = this.findNearestEnemy(f);
+        if (near && distXZ(f, near) < 76) {
+          f.grabTargetUid = near.uid;
+          f.vx = 0;
+          this.onSfx('pickup');
+        }
+      } else if (f.grabTargetUid) {
+        f.vx = 0;
+        const victim = this.fighters.find((o) => o.uid === f.grabTargetUid && o.state !== 'dead');
+        if (victim) {
+          const angle = f.specialPhase * 0.7;
+          victim.x = clamp(f.x + Math.cos(angle) * 38, 40, this.stage.width - 40);
+          victim.z = f.z;
+          victim.y = 26;
+          this.setState(victim, 'hurt', 6);
+          if (f.specialPhase % 6 === 0) {
+            this.onSfx('whoosh');
+            // Spin damages OTHER enemies standing nearby too!
+            for (const bystander of this.fighters) {
+              if (bystander.team === f.team || bystander.uid === victim.uid || bystander.state === 'dead') continue;
+              if (distXZ(f, bystander) < 72) {
+                this.applyHit(f, bystander, {
+                  damage: 24,
+                  knockbackX: Math.sign(bystander.x - f.x || 1) * 9,
+                  knockbackY: 8,
+                  element: 'normal',
+                  heavy: true,
+                });
+              }
+            }
+          }
+          // Final throw release!
+          if (f.stateTimer === 2) {
+            this.applyHit(f, victim, {
+              damage: sp.damage || 88,
+              knockbackX: f.facing * (sp.knockbackX || 14),
+              knockbackY: sp.knockbackY || 11.5,
+              element: 'normal',
+              armorPierce: true,
+              heavy: true,
+            });
+            f.grabTargetUid = null;
+          }
+        }
+      } else {
+        f.vx *= 0.85;
+      }
+    } else if (sp.type === 'transform' && f.specialPhase === 10) {
+      // === AUTHENTIC LOUIS ARMOR BREAK -> LOUISEX! ===
+      const nextDef = getFighterById(sp.targetId || 'louisEX');
+      const r = sp.radius || 145;
+      this.aoeRings.push({
+        x: f.x, y: f.y + 28, z: f.z, radius: 14, maxRadius: r,
+        color: '#fbbf24', secondaryColor: '#ffffff', life: 18, maxLife: 18,
+      });
+      this.spawnBurst(f.x, f.y + 32, f.z, '#cbd5e1', 24);
+      this.spawnBurst(f.x, f.y + 32, f.z, '#fbbf24', 18);
+      this.triggerShake(12, 9);
+      for (const other of this.fighters) {
+        if (other.team === f.team || other.state === 'dead') continue;
+        if (distXZ(f, other) <= r) {
+          const dir = other.x >= f.x ? 1 : -1;
+          this.applyHit(f, other, {
+            damage: sp.damage || 92,
+            knockbackX: dir * 13.5,
+            knockbackY: 11,
+            element: 'energy',
+            heavy: true,
+          });
+        }
+      }
+      f.id = nextDef.id;
+      f.def = nextDef;
+      f.maxHp = nextDef.maxHp;
+      f.hp = Math.min(nextDef.maxHp, f.hp + 90);
+      f.darkHp = Math.min(nextDef.maxHp, Math.max(f.hp, f.darkHp + 90));
+      this.spawnFloatingText(f.x, f.y + 82, f.z, 'LOUIS EX!', '#fbbf24');
     } else if (sp.type === 'dashStrike') {
-      f.vx = f.facing * (sp.dashSpeed || 13.5);
+      f.vx = f.facing * (sp.dashSpeed || 11.0);
       if (this.tickCount % 2 === 0) {
         this.spawnParticle(f.x - f.facing * 18, f.y + 28, f.z, sp.color, 7, 10, -f.facing * 2, 0.5);
       }
-      this.performSpecialHitbox(f, sp, 72, 66);
-    } else if (sp.type === 'blazeRun') {
-      f.vx = f.facing * (sp.dashSpeed || 13);
-      if (this.tickCount % 3 === 0) {
-        this.spawnParticle(f.x, 8, f.z, '#f97316', 11, 28, 0, 1.5);
-        this.spawnParticle(f.x, 12, f.z, '#fde047', 6, 20, 0, 2.2);
-      }
-      this.performSpecialHitbox(f, sp, 66, 62, true);
+      this.performSpecialHitbox(f, sp, 70, 64);
     } else if (sp.type === 'uppercut') {
       if (this.tickCount % 2 === 0) {
         this.spawnParticle(f.x + f.facing * 12, f.y + 36, f.z, sp.color, 8, 12, 0, 2.5);
       }
-      this.performSpecialHitbox(f, sp, 68, 76);
+      this.performSpecialHitbox(f, sp, 66, 76);
     } else if (sp.type === 'barrage' || sp.type === 'spinMove') {
-      if (sp.type === 'spinMove') f.vx = f.facing * (sp.dashSpeed || 7.5);
+      if (sp.type === 'spinMove') f.vx = f.facing * (sp.dashSpeed || 6.0);
+      else if (sp.advanceSpeed) f.vx = f.facing * sp.advanceSpeed;
       if (f.specialPhase % 5 === 0) {
         f.attackHitIds.clear();
         this.onSfx('swing');
-        this.performSpecialHitbox(f, sp, 78, 62);
+        this.performSpecialHitbox(f, sp, 76, 62);
         this.spawnParticle(f.x + f.facing * 26, f.y + 32, f.z, sp.color, 9, 8, f.facing * 3, 0);
       }
     } else if (sp.type === 'beam') {
@@ -980,7 +1293,7 @@ export class GameEngine {
           maxLife: 16,
         });
         this.triggerShake(9, 7);
-        this.onSfx('explosion');
+        this.onSfx(sp.element === 'arrow' ? 'arrow' : 'explosion');
       }
       if (f.specialPhase >= 7 && f.specialPhase <= 18 && f.specialPhase % 4 === 0) {
         f.attackHitIds.clear();
@@ -1011,8 +1324,8 @@ export class GameEngine {
     } else if (sp.type === 'meteor' && f.specialPhase === 8) {
       const count = sp.count || 6;
       for (let i = 0; i < count; i++) {
-        const dropX = clamp(f.x + f.facing * (70 + i * 72), 60, this.stage.width - 60);
-        const dropZ = clamp(f.z + ((i % 3) - 1) * 38, this.stage.zMin + 10, this.stage.zMax - 10);
+        const dropX = clamp(f.x + f.facing * (70 + i * 68), 60, this.stage.width - 60);
+        const dropZ = clamp(f.z + ((i % 3) - 1) * 36, this.stage.zMin + 10, this.stage.zMax - 10);
         this.projectiles.push({
           uid: NEXT_UID++,
           ownerId: f.uid,
@@ -1030,8 +1343,8 @@ export class GameEngine {
           damage: sp.damage,
           knockbackX: sp.knockbackX,
           knockbackY: sp.knockbackY,
-          element: i % 2 === 0 ? 'fire' : 'ice',
-          color: i % 2 === 0 ? '#f97316' : '#38bdf8',
+          element: sp.id === 'jan_devils' ? 'dark' : (i % 2 === 0 ? 'fire' : 'ice'),
+          color: sp.id === 'jan_devils' ? '#ec4899' : (i % 2 === 0 ? '#f97316' : '#38bdf8'),
           secondaryColor: '#ffffff',
           chase: false,
           meteor: true,
@@ -1066,13 +1379,14 @@ export class GameEngine {
       }
     } else if (sp.type === 'heal' && f.specialPhase === 10) {
       const amt = sp.healAmount || 130;
-      for (const ally of this.fighters) {
-        if (ally.team === f.team && ally.state !== 'dead' && distXZ(f, ally) < 150) {
-          ally.darkHp = Math.min(ally.maxHp, ally.darkHp + amt * 0.7);
-          ally.hp = Math.min(ally.darkHp, ally.hp + amt);
-          this.spawnBurst(ally.x, ally.y + 34, ally.z, '#4ade80', 14);
-          this.spawnFloatingText(ally.x, ally.y + 66, ally.z, `+${amt} HP`, '#4ade80');
-        }
+      const targets = sp.healSelfOnly
+        ? [f]
+        : this.fighters.filter((ally) => ally.team === f.team && ally.state !== 'dead' && distXZ(f, ally) < 175);
+      for (const ally of targets) {
+        ally.darkHp = Math.min(ally.maxHp, ally.darkHp + amt * 0.7);
+        ally.hp = Math.min(ally.darkHp, ally.hp + amt);
+        this.spawnBurst(ally.x, ally.y + 34, ally.z, '#4ade80', 14);
+        this.spawnFloatingText(ally.x, ally.y + 66, ally.z, `+${amt} HP`, '#4ade80');
       }
       this.onSfx('heal');
     } else if (sp.type === 'teleport' && f.specialPhase === 5) {
@@ -1099,64 +1413,96 @@ export class GameEngine {
       const weaponDef = ITEMS[sp.weaponId || 'ice_sword'];
       f.heldItem = { ...weaponDef, uses: weaponDef.uses };
       this.spawnBurst(f.x + f.facing * 20, f.y + 34, f.z, '#bae6fd', 14);
-      this.onSfx('heal');
     } else if (sp.type === 'clone' && f.specialPhase === 9) {
+      const maxClones = sp.count || 2;
       const existingClones = this.fighters.filter((c) => c.isClone && c.team === f.team).length;
-      if (existingClones < 2) {
+      const toSpawn = Math.max(0, maxClones - existingClones);
+      for (let i = 0; i < toSpawn; i++) {
         const clone = this.spawnFighter(f.id, {
           team: f.team,
           control: 'ai',
-          x: clamp(f.x + f.facing * 48, 50, this.stage.width - 50),
-          z: clamp(f.z + 18, this.stage.zMin + 10, this.stage.zMax - 10),
+          x: clamp(f.x + f.facing * (44 + i * 34), 50, this.stage.width - 50),
+          z: clamp(f.z + (i === 0 ? 18 : -18), this.stage.zMin + 10, this.stage.zMax - 10),
           facing: f.facing,
-          hp: Math.round(f.maxHp * 0.4),
+          hp: Math.round(f.maxHp * 0.36),
           mp: 120,
           isClone: true,
           label: 'CLONE',
         });
-        this.spawnBurst(clone.x, 34, clone.z, '#ef4444', 14);
+        this.spawnBurst(clone.x, 34, clone.z, sp.color || '#ef4444', 14);
       }
     }
 
     if (f.stateTimer <= 0) {
       f.activeSpecial = null;
+      f.grabTargetUid = null;
       this.setState(f, f.y > 0 ? 'jump' : 'idle');
     }
   }
 
+  spawnShockwave(f, sp, dir) {
+    this.projectiles.push({
+      uid: NEXT_UID++,
+      ownerId: f.uid,
+      team: f.team,
+      x: f.x + dir * 28,
+      y: 12,
+      z: f.z,
+      prevX: f.x + dir * 28,
+      prevY: 12,
+      prevZ: f.z,
+      vx: dir * (sp.speed || 9.8),
+      vy: 0,
+      vz: 0,
+      radius: sp.radius || 24,
+      damage: sp.damage || 64,
+      knockbackX: sp.knockbackX || 12,
+      knockbackY: sp.knockbackY || 7.5,
+      element: sp.element || 'wind',
+      color: sp.color || '#fbbf24',
+      secondaryColor: sp.secondaryColor || '#ffffff',
+      groundWave: true,
+      piercing: true,
+      hitIds: new Set(),
+      life: 48,
+    });
+  }
+
   spawnProjectile(f, sp, angleOffset = 0, chase = false) {
-    const speed = sp.speed || 12;
+    const speed = sp.speed || 10.5;
     const vx = Math.cos(angleOffset) * speed * f.facing;
     const vz = Math.sin(angleOffset) * speed * 0.55;
     this.projectiles.push({
       uid: NEXT_UID++,
       ownerId: f.uid,
       team: f.team,
-      x: f.x + f.facing * 30,
+      x: f.x + f.facing * 28,
       y: f.y + 34,
       z: f.z,
-      prevX: f.x + f.facing * 30,
+      prevX: f.x + f.facing * 28,
       prevY: f.y + 34,
       prevZ: f.z,
       vx,
       vy: 0,
       vz,
       radius: sp.radius || 18,
-      damage: sp.damage || 55,
+      damage: sp.damage || 50,
       knockbackX: sp.knockbackX || 8,
-      knockbackY: sp.knockbackY || 6,
+      knockbackY: sp.knockbackY || 5.5,
       element: sp.element || 'energy',
       color: sp.color || '#38bdf8',
       secondaryColor: sp.secondaryColor || '#ffffff',
+      convertsProjectiles: Boolean(sp.convertsProjectiles),
+      armorPierce: Boolean(sp.armorPierce),
       chase,
       life: chase ? 135 : 85,
     });
-    this.onSfx('fire');
+    if (sp.element === 'energy') this.onSfx('energy');
   }
 
   performMeleeHitCheck(f) {
     const weapon = f.heldItem && f.heldItem.kind === 'weapon' ? f.heldItem : null;
-    const reach = weapon ? (weapon.range || 70) : (f.state === 'dashAttack' ? 68 : 58);
+    const reach = weapon ? (weapon.range || 70) : (f.state === 'dashAttack' ? 66 : 56);
     const hitBox = {
       x: f.facing === 1 ? f.x + 4 : f.x - reach - 4,
       y: f.y + 8,
@@ -1177,8 +1523,8 @@ export class GameEngine {
         f.attackHitIds.add(other.uid);
         this.applyHit(f, other, {
           damage: Math.round(baseDmg),
-          knockbackX: f.facing * (weapon ? weapon.knockbackX : isHeavy ? 10.5 : 3.2),
-          knockbackY: weapon ? weapon.knockbackY * 1.25 : isHeavy ? 11.2 : 0,
+          knockbackX: f.facing * (weapon ? weapon.knockbackX : isHeavy ? 10.0 : 3.0),
+          knockbackY: weapon ? weapon.knockbackY * 1.25 : isHeavy ? 11.0 : 0,
           element: weapon ? weapon.element : 'normal',
           heavy: isHeavy,
         });
@@ -1213,6 +1559,7 @@ export class GameEngine {
           knockbackX: f.facing * (sp.knockbackX || 10),
           knockbackY: sp.knockbackY || 10,
           element: sp.element,
+          armorPierce: Boolean(sp.armorPierce),
           heavy: sp.type !== 'barrage',
         });
       }
@@ -1238,6 +1585,7 @@ export class GameEngine {
           knockbackX: f.facing * (sp.knockbackX || 11),
           knockbackY: sp.knockbackY || 10,
           element: sp.element,
+          armorPierce: Boolean(sp.armorPierce),
           heavy: true,
         });
       }
@@ -1258,13 +1606,13 @@ export class GameEngine {
     if (target.invulnTimer > 0 || target.state === 'lying' || target.state === 'dead') return;
 
     const hitFromFront = (hit.knockbackX >= 0 && target.facing === -1) || (hit.knockbackX <= 0 && target.facing === 1);
-    if (target.shieldTimer > 0) {
+    if (target.shieldTimer > 0 && !hit.armorPierce) {
       this.spawnBurst(target.x, target.y + 34, target.z, '#2dd4bf', 8);
       this.onSfx('block');
       return;
     }
 
-    if (target.state === 'defend' && hitFromFront && target.guardHp > 0) {
+    if (target.state === 'defend' && hitFromFront && target.guardHp > 0 && !hit.armorPierce) {
       const chip = Math.max(4, Math.round(hit.damage * 0.16));
       target.hp = Math.max(1, target.hp - chip);
       target.guardHp -= hit.heavy ? 36 : 18;
@@ -1319,6 +1667,11 @@ export class GameEngine {
       target.heldItem = null;
     }
 
+    // Authentic LF2 Heavy Armor (Knight, Louis, Julian): light non-piercing jabs don't flinch them!
+    if (target.def.superArmor && !hit.heavy && !hit.armorPierce && target.hp > 0 && target.state !== 'frozen') {
+      return;
+    }
+
     if (target.hp <= 0) {
       this.setState(target, 'fall', 30);
       target.vx = (hit.knockbackX || (attacker ? attacker.facing * 9 : 9)) / target.def.weight;
@@ -1339,6 +1692,60 @@ export class GameEngine {
         target.vx = (hit.knockbackX || 3) / target.def.weight;
         this.hitstopTicks = 1;
         if (attacker?.control === 'p1') this.onHaptic('light');
+      }
+    }
+  }
+
+  updateHazards() {
+    for (let i = this.hazards.length - 1; i >= 0; i--) {
+      const h = this.hazards[i];
+      h.life--;
+
+      if (h.kind === 'firePatch') {
+        if (this.tickCount % 4 === 0) {
+          this.spawnParticle(h.x + (Math.random() - 0.5) * 26, 8, h.z, '#f97316', 7, 14, 0, 1.8);
+          this.spawnParticle(h.x + (Math.random() - 0.5) * 18, 12, h.z, '#fde047', 4, 10, 0, 2.3);
+        }
+        const owner = this.fighters.find((f) => f.uid === h.ownerId) || null;
+        for (const f of this.fighters) {
+          if (f.team === h.team || f.state === 'dead' || f.y > 22) continue;
+          if (Math.abs(f.x - h.x) < h.radius && Math.abs(f.z - h.z) < 22) {
+            const last = h.hitCooldown.get(f.uid) || 0;
+            if (this.tickCount - last > 18) {
+              h.hitCooldown.set(f.uid, this.tickCount);
+              this.applyHit(owner, f, {
+                damage: h.damage,
+                knockbackX: h.knockbackX,
+                knockbackY: h.knockbackY,
+                element: 'fire',
+                heavy: true,
+              });
+            }
+          }
+        }
+      } else if (h.kind === 'icePillar') {
+        // Active hit window as the pillar erupts upward
+        if (h.life > h.maxLife - 14) {
+          const owner = this.fighters.find((f) => f.uid === h.ownerId) || null;
+          for (const f of this.fighters) {
+            if (f.team === h.team || f.state === 'dead' || h.hitIds.has(f.uid)) continue;
+            if (Math.abs(f.x - h.x) < h.radius && Math.abs(f.z - h.z) < 26 && f.y < h.height) {
+              h.hitIds.add(f.uid);
+              this.applyHit(owner, f, {
+                damage: h.damage,
+                knockbackX: h.knockbackX,
+                knockbackY: h.knockbackY,
+                element: 'ice',
+                heavy: true,
+              });
+            }
+          }
+        }
+      }
+
+      if (h.life <= 0) {
+        if (h.kind === 'icePillar') this.spawnBurst(h.x, 32, h.z, '#bae6fd', 10);
+        this.hazards.splice(i, 1);
       }
     }
   }
@@ -1364,7 +1771,7 @@ export class GameEngine {
           const dz = nearest.z - p.z;
           const dy = (nearest.y + 34) - p.y;
           const len = Math.hypot(dx, dz, dy) || 1;
-          const speed = Math.hypot(p.vx, p.vz) || 7.5;
+          const speed = Math.hypot(p.vx, p.vz) || 7.2;
           p.vx = p.vx * 0.88 + (dx / len) * speed * 0.14;
           p.vz = p.vz * 0.88 + (dz / len) * speed * 0.14;
           p.vy = p.vy * 0.88 + (dy / len) * speed * 0.12;
@@ -1375,7 +1782,7 @@ export class GameEngine {
       p.y += p.vy;
       p.z = clamp(p.z + p.vz, this.stage.zMin, this.stage.zMax);
 
-      if (this.tickCount % 2 === 0) {
+      if (this.tickCount % 2 === 0 && p.element !== 'bat') {
         this.spawnParticle(p.x, p.y, p.z, p.color, p.radius * 0.35, 10, -p.vx * 0.15, (Math.random() - 0.5) * 1.2);
       }
 
@@ -1397,11 +1804,29 @@ export class GameEngine {
         continue;
       }
 
+      // Projectile vs Projectile clash (Freeze's Ice Blast converts enemy energy balls!)
       let collided = false;
       for (let j = i - 1; j >= 0; j--) {
         const q = this.projectiles[j];
-        if (q.team === p.team) continue;
+        if (q.team === p.team || p.groundWave || q.groundWave) continue;
         if (Math.abs(p.x - q.x) < p.radius + q.radius && Math.abs(p.z - q.z) < 26 && Math.abs(p.y - q.y) < p.radius + q.radius) {
+          if (p.convertsProjectiles && q.element !== 'fire') {
+            q.team = p.team;
+            q.ownerId = p.ownerId;
+            q.vx = Math.sign(p.vx || 1) * 6.4;
+            q.element = 'ice';
+            q.color = '#38bdf8';
+            this.onSfx('ice');
+            break;
+          } else if (q.convertsProjectiles && p.element !== 'fire') {
+            p.team = q.team;
+            p.ownerId = q.ownerId;
+            p.vx = Math.sign(q.vx || 1) * 6.4;
+            p.element = 'ice';
+            p.color = '#38bdf8';
+            this.onSfx('ice');
+            break;
+          }
           this.spawnBurst((p.x + q.x) * 0.5, (p.y + q.y) * 0.5, p.z, '#fef08a', 14);
           this.onSfx('block');
           this.projectiles.splice(i, 1);
@@ -1418,16 +1843,23 @@ export class GameEngine {
       const owner = this.fighters.find((f) => f.uid === p.ownerId) || null;
       for (const f of this.fighters) {
         if (f.team === p.team || f.state === 'dead') continue;
+        if (p.piercing && p.hitIds?.has(f.uid)) continue;
+        // Ground-crawling shockwaves only hit grounded / low targets!
+        if (p.groundWave && f.y > 32) continue;
         if (boxesOverlap3D(pBox, this.getHurtBox(f), Z_HIT_DEPTH)) {
+          if (p.piercing) p.hitIds?.add(f.uid);
           this.applyHit(owner, f, {
             damage: p.damage,
             knockbackX: Math.sign(p.vx || 1) * p.knockbackX,
             knockbackY: p.knockbackY,
             element: p.element,
-            heavy: p.radius >= 20,
+            armorPierce: Boolean(p.armorPierce),
+            heavy: p.radius >= 20 || Boolean(p.groundWave),
           });
-          hitSomeone = true;
-          break;
+          if (!p.piercing) {
+            hitSomeone = true;
+            break;
+          }
         }
       }
 
@@ -1472,7 +1904,7 @@ export class GameEngine {
       prevX: f.x + f.facing * 24,
       prevY: f.y + 38,
       prevZ: f.z,
-      vx: f.facing * (def.heavy ? 11 : 15),
+      vx: f.facing * (def.heavy ? 9.5 : 13.5),
       vy: def.heavy ? 6.5 : 3.5,
       vz: 0,
       uses: def.uses,
@@ -1481,7 +1913,7 @@ export class GameEngine {
       returning: false,
       life: 1600,
     });
-    this.onSfx('swing');
+    this.onSfx('weaponSwing');
   }
 
   updateItems() {

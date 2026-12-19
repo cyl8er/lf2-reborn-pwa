@@ -89,6 +89,10 @@ export class CanvasRenderer {
       drawList.push({ kind: 'projectile', z: pz + 1, ref: p, x: px, y: py });
     }
 
+    for (const h of engine.hazards || []) {
+      drawList.push({ kind: 'hazard', z: h.z + 0.5, ref: h, x: h.x - camX, y: 0 });
+    }
+
     drawList.sort((u, v) => u.z - v.z);
 
     // 3. Classic LF2 ground shadows (uses stage's s.png shadow sprite or crisp oval!)
@@ -120,7 +124,7 @@ export class CanvasRenderer {
       ctx.restore();
     }
 
-    // 4. Entities
+    // 4. Entities & Stage Hazards
     for (const entry of drawList) {
       if (entry.kind === 'fighter') {
         drawFighter(ctx, entry.ref, entry.x, entry.y, entry.z, engine.tickCount, highContrast);
@@ -128,6 +132,8 @@ export class CanvasRenderer {
         drawGroundItem(ctx, entry.ref, entry.x, entry.y, entry.z, engine.tickCount);
       } else if (entry.kind === 'projectile') {
         drawProjectile(ctx, entry.ref, entry.x, entry.y, entry.z, engine.tickCount);
+      } else if (entry.kind === 'hazard') {
+        drawHazard(ctx, entry.ref, entry.x, entry.z, engine.tickCount);
       }
     }
 
@@ -294,6 +300,37 @@ function drawProjectile(ctx, p, x, y, z, tick) {
       ctx.fill();
       ctx.stroke();
     }
+  } else if (p.element === 'bat') {
+    // Flapping crimson bat swarm silhouette!
+    const flap = Math.sin(tick * 0.9 + p.uid) * 7;
+    ctx.fillStyle = '#18181b';
+    ctx.strokeStyle = '#f43f5e';
+    ctx.lineWidth = 1.6;
+    ctx.beginPath();
+    ctx.moveTo(0, 0);
+    ctx.quadraticCurveTo(-10, -10 + flap, -16, -2 + flap);
+    ctx.lineTo(-6, 4);
+    ctx.lineTo(0, 2);
+    ctx.lineTo(6, 4);
+    ctx.lineTo(16, -2 + flap);
+    ctx.quadraticCurveTo(10, -10 + flap, 0, 0);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+  } else if (p.groundWave) {
+    // Ground-crawling shockwave crest (Henry Dragon Palm, Louis Phoenix Palm, Monk Shaolin Palm)
+    ctx.scale(Math.sign(p.vx || 1), 1);
+    const grad = ctx.createLinearGradient(-22, 0, 24, -26);
+    grad.addColorStop(0, 'rgba(0,0,0,0)');
+    grad.addColorStop(0.55, p.color);
+    grad.addColorStop(1, p.secondaryColor || '#ffffff');
+    ctx.fillStyle = grad;
+    ctx.beginPath();
+    ctx.moveTo(-24, 6);
+    ctx.quadraticCurveTo(6, -30, 26, -18);
+    ctx.quadraticCurveTo(16, 4, 24, 6);
+    ctx.closePath();
+    ctx.fill();
   } else {
     const grad = ctx.createRadialGradient(0, 0, p.radius * 0.15, 0, 0, p.radius * 1.45);
     grad.addColorStop(0, p.secondaryColor || '#ffffff');
@@ -310,5 +347,51 @@ function drawProjectile(ctx, p, x, y, z, tick) {
     ctx.fill();
   }
 
+  ctx.restore();
+}
+
+function drawHazard(ctx, h, x, z, tick) {
+  ctx.save();
+  ctx.translate(Math.round(x), Math.round(z));
+  const ratio = Math.max(0, h.life / h.maxLife);
+
+  if (h.kind === 'icePillar') {
+    // Rising crystalline ice spire!
+    const grow = Math.min(1, (h.maxLife - h.life) / 5);
+    const ph = h.height * grow;
+    ctx.globalAlpha = Math.min(0.92, ratio * 2.2);
+    const grad = ctx.createLinearGradient(0, -ph, 0, 0);
+    grad.addColorStop(0, '#f0f9ff');
+    grad.addColorStop(0.5, '#7dd3fc');
+    grad.addColorStop(1, '#0284c7');
+    ctx.fillStyle = grad;
+    ctx.strokeStyle = '#e0f2fe';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(-20, 4);
+    ctx.lineTo(-14, -ph * 0.72);
+    ctx.lineTo(0, -ph);
+    ctx.lineTo(15, -ph * 0.68);
+    ctx.lineTo(20, 4);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+  } else if (h.kind === 'firePatch') {
+    // Flickering ground blaze flame!
+    const flick = Math.sin(tick * 0.65 + h.uid) * 6;
+    ctx.globalAlpha = Math.min(0.95, ratio * 2.5);
+    const fh = 32 + flick;
+    const grad = ctx.createRadialGradient(0, -10, 3, 0, -12, 28);
+    grad.addColorStop(0, '#fef08a');
+    grad.addColorStop(0.45, '#f97316');
+    grad.addColorStop(1, 'rgba(239,68,68,0)');
+    ctx.fillStyle = grad;
+    ctx.beginPath();
+    ctx.moveTo(-22, 4);
+    ctx.quadraticCurveTo(-14, -fh * 0.8, 0, -fh);
+    ctx.quadraticCurveTo(14, -fh * 0.75, 22, 4);
+    ctx.closePath();
+    ctx.fill();
+  }
   ctx.restore();
 }

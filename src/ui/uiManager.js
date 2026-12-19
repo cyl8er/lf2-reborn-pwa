@@ -395,15 +395,25 @@ export class UiManager {
         <div class="stat-chip"><span>SPD</span><strong>${sel.runSpeed.toFixed(1)}</strong></div>
       </div>
       <div class="special-list">
-        ${sel.specials
-          .map(
-            (sp) => `
-          <div class="special-pill" style="--sp-color:${sp.color}">
-            <span>${lang === 'zh' ? sp.nameZh : sp.name}</span>
-            <code>${sp.input}</code>
-          </div>`
-          )
-          .join('')}
+        ${sel.specials.length > 0
+          ? sel.specials
+              .map(
+                (sp) => `
+            <div class="special-pill" style="--sp-color:${sp.color}">
+              <span>${lang === 'zh' ? sp.nameZh : sp.name}</span>
+              <code>${sp.input}</code>
+            </div>`
+              )
+              .join('')
+          : `<div class="special-pill" style="grid-column: 1 / -1; --sp-color:${sel.aura}">
+              <span>${
+                sel.rangedBow
+                  ? (lang === 'zh' ? '原版弓箭手：普通攻擊直接射箭（無耗魔招式）' : 'Classic Archer: Normal Attack fires arrows (no MP specials)')
+                  : sel.superArmor
+                    ? (lang === 'zh' ? '原版重甲騎士：內建霸體硬直抗性（無耗魔招式）' : 'Classic Heavy Armor: Super Armor poise (no MP specials)')
+                    : (lang === 'zh' ? '原版純格鬥角色：擅長近戰與武器投擲（無耗魔招式）' : 'Classic Brawler: Pure melee & weapons (no MP specials)')
+              }</span>
+            </div>`}
       </div>
     `;
 
