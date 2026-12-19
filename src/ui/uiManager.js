@@ -25,12 +25,14 @@ export class UiManager {
     this.el = {
       titleScreen: document.getElementById('screen-title'),
       setupScreen: document.getElementById('screen-setup'),
+      onlineScreen: document.getElementById('screen-online'),
       battleHud: document.getElementById('battle-hud'),
       touchLayer: document.getElementById('touch-layer'),
       hudLeft: document.getElementById('hud-team-left'),
       hudRight: document.getElementById('hud-team-right'),
       hudModeTag: document.getElementById('hud-mode-tag'),
       hudTimer: document.getElementById('hud-timer'),
+      hudPingBadge: document.getElementById('hud-ping-badge'),
       fpsBadge: document.getElementById('fps-badge'),
       trainingToolbar: document.getElementById('training-toolbar'),
       arenaBanner: document.getElementById('arena-banner'),
@@ -45,6 +47,20 @@ export class UiManager {
       stageGrid: document.getElementById('stage-grid'),
       formatGroup: document.getElementById('format-group'),
 
+      onlineStatusPill: document.getElementById('online-status-pill'),
+      onlineStatusText: document.getElementById('online-status-text'),
+      onlineActionBtn: document.getElementById('btn-online-action'),
+      onlineEntryControls: document.getElementById('online-entry-controls'),
+      onlineActiveRoom: document.getElementById('online-active-room'),
+      onlineRoomCodeDisplay: document.getElementById('online-room-code-display'),
+      onlineCodeInput: document.getElementById('input-online-code'),
+      onlineManualSdp: document.getElementById('input-manual-sdp'),
+      onlineVsStrip: document.getElementById('online-vs-strip'),
+      onlineFighterGrid: document.getElementById('online-fighter-grid'),
+      onlineRosterHint: document.getElementById('online-roster-hint'),
+      onlineStageHeading: document.getElementById('online-stage-heading'),
+      onlineStageGrid: document.getElementById('online-stage-grid'),
+
       modalPause: document.getElementById('modal-pause'),
       pauseMovelist: document.getElementById('pause-movelist'),
       modalResult: document.getElementById('modal-result'),
@@ -53,6 +69,7 @@ export class UiManager {
       resultDetails: document.getElementById('result-details'),
       resultBracket: document.getElementById('result-bracket'),
       btnResultPrimary: document.getElementById('btn-result-primary'),
+      btnResultLobby: document.getElementById('btn-result-lobby'),
 
       modalSettings: document.getElementById('modal-settings'),
       modalIos: document.getElementById('modal-ios-install'),
@@ -75,10 +92,66 @@ export class UiManager {
         const mode = btn.dataset.mode;
         if (mode === 'demo') {
           this.cb.onStartBattle?.({ mode: 'demo', stageId: STAGES[Math.floor(Math.random() * STAGES.length)].id });
+        } else if (mode === 'online') {
+          this.cb.onOpenOnline?.();
         } else {
           this.openSetup(mode);
         }
       });
+    });
+
+    // Online Lobby Navigation & Controls
+    document.getElementById('btn-online-back')?.addEventListener('click', () => {
+      this.cb.onClickSfx?.();
+      this.cb.onOnlineBack?.();
+    });
+    document.getElementById('btn-online-create')?.addEventListener('click', () => {
+      this.cb.onClickSfx?.();
+      this.cb.onOnlineCreate?.();
+    });
+    document.getElementById('btn-online-join')?.addEventListener('click', () => {
+      this.cb.onClickSfx?.();
+      this.cb.onOnlineJoin?.(this.el.onlineCodeInput?.value || '');
+    });
+    this.el.onlineCodeInput?.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        this.cb.onOnlineJoin?.(this.el.onlineCodeInput?.value || '');
+      }
+    });
+    document.getElementById('btn-online-copy-link')?.addEventListener('click', () => {
+      this.cb.onClickSfx?.();
+      this.cb.onOnlineCopyLink?.();
+    });
+    document.getElementById('btn-online-share')?.addEventListener('click', () => {
+      this.cb.onClickSfx?.();
+      this.cb.onOnlineShare?.();
+    });
+    document.getElementById('btn-online-leave')?.addEventListener('click', () => {
+      this.cb.onClickSfx?.();
+      this.cb.onOnlineLeave?.();
+    });
+    this.el.onlineActionBtn?.addEventListener('click', () => {
+      this.cb.onClickSfx?.();
+      this.cb.onOnlinePrimaryAction?.();
+    });
+    document.querySelectorAll('#online-format-pills .seg-btn').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        this.cb.onClickSfx?.();
+        this.cb.onOnlineFormatChange?.(btn.dataset.oformat);
+      });
+    });
+    document.getElementById('btn-manual-offer')?.addEventListener('click', () => {
+      this.cb.onClickSfx?.();
+      this.cb.onOnlineManualOffer?.();
+    });
+    document.getElementById('btn-manual-accept')?.addEventListener('click', () => {
+      this.cb.onClickSfx?.();
+      this.cb.onOnlineManualAccept?.(this.el.onlineManualSdp?.value || '');
+    });
+    document.getElementById('btn-manual-finish')?.addEventListener('click', () => {
+      this.cb.onClickSfx?.();
+      this.cb.onOnlineManualFinish?.(this.el.onlineManualSdp?.value || '');
     });
 
     // Top actions
@@ -171,6 +244,10 @@ export class UiManager {
       this.el.modalResult.hidden = true;
       this.cb.onResultPrimary?.();
     });
+    this.el.btnResultLobby?.addEventListener('click', () => {
+      this.el.modalResult.hidden = true;
+      this.cb.onResultReturnOnlineLobby?.();
+    });
     document.getElementById('btn-result-menu')?.addEventListener('click', () => {
       this.el.modalResult.hidden = true;
       this.cb.onQuitToTitle?.();
@@ -238,9 +315,11 @@ export class UiManager {
       if (key === 'language' || key === '*') {
         this.applyTranslations();
         if (!this.el.setupScreen.hidden) this.renderSetupGrids();
+        if (this.el.onlineScreen && !this.el.onlineScreen.hidden) this.cb.onOnlineRefreshUi?.();
       }
       if (key === 'unlockBosses') {
         if (!this.el.setupScreen.hidden) this.renderSetupGrids();
+        if (this.el.onlineScreen && !this.el.onlineScreen.hidden) this.cb.onOnlineRefreshUi?.();
       }
       if (key === 'showFps') {
         this.el.fpsBadge.hidden = !this.settings.get('showFps');
@@ -332,10 +411,23 @@ export class UiManager {
   showTitle() {
     this.el.titleScreen.hidden = false;
     this.el.setupScreen.hidden = true;
+    if (this.el.onlineScreen) this.el.onlineScreen.hidden = true;
     this.el.battleHud.hidden = true;
     this.el.touchLayer.hidden = true;
     this.el.trainingToolbar.hidden = true;
     this.el.fpsBadge.hidden = true;
+    if (this.el.hudPingBadge) this.el.hudPingBadge.hidden = true;
+  }
+
+  openOnlineLobby(lobbyState) {
+    this.el.titleScreen.hidden = true;
+    this.el.setupScreen.hidden = true;
+    this.el.battleHud.hidden = true;
+    this.el.touchLayer.hidden = true;
+    this.el.modalResult.hidden = true;
+    this.el.modalPause.hidden = true;
+    if (this.el.onlineScreen) this.el.onlineScreen.hidden = false;
+    if (lobbyState) this.renderOnlineLobby(lobbyState);
   }
 
   openSetup(mode) {
@@ -347,6 +439,7 @@ export class UiManager {
     this.el.formatGroup.hidden = mode !== 'vs';
 
     this.el.titleScreen.hidden = true;
+    if (this.el.onlineScreen) this.el.onlineScreen.hidden = true;
     this.el.setupScreen.hidden = false;
     this.renderSetupGrids();
   }
@@ -438,14 +531,16 @@ export class UiManager {
   enterBattleView(mode) {
     this.el.titleScreen.hidden = true;
     this.el.setupScreen.hidden = true;
+    if (this.el.onlineScreen) this.el.onlineScreen.hidden = true;
     this.el.modalResult.hidden = true;
     this.el.modalPause.hidden = true;
     this.el.battleHud.hidden = false;
     this.el.touchLayer.hidden = mode === 'demo';
     this.el.trainingToolbar.hidden = mode !== 'training';
     this.el.fpsBadge.hidden = !this.settings.get('showFps');
+    if (this.el.hudPingBadge) this.el.hudPingBadge.hidden = mode !== 'online';
 
-    const modeLabels = { vs: 'VS', stage: 'STAGE', championship: 'CHAMP', training: 'DOJO', demo: 'DEMO' };
+    const modeLabels = { vs: 'VS', online: 'ONLINE', stage: 'STAGE', championship: 'CHAMP', training: 'DOJO', demo: 'DEMO' };
     this.el.hudModeTag.textContent = modeLabels[mode] || 'VS';
   }
 
@@ -552,11 +647,15 @@ export class UiManager {
     }, durationMs);
   }
 
-  showResult({ subtitle, title, details, primaryLabel, bracketHtml }) {
+  showResult({ subtitle, title, details, primaryLabel, primaryDisabled = false, showLobbyBtn = false, bracketHtml }) {
     this.el.resultSubtitle.textContent = subtitle;
     this.el.resultTitle.textContent = title;
     this.el.resultDetails.textContent = details;
     this.el.btnResultPrimary.textContent = primaryLabel;
+    this.el.btnResultPrimary.disabled = Boolean(primaryDisabled);
+    if (this.el.btnResultLobby) {
+      this.el.btnResultLobby.hidden = !showLobbyBtn;
+    }
     if (bracketHtml) {
       this.el.resultBracket.innerHTML = bracketHtml;
       this.el.resultBracket.hidden = false;
@@ -564,5 +663,157 @@ export class UiManager {
       this.el.resultBracket.hidden = true;
     }
     this.el.modalResult.hidden = false;
+  }
+
+  updateOnlinePing(ms, isConnected = false) {
+    if (this.el.hudPingBadge) {
+      if (ms === null || ms === undefined) {
+        this.el.hudPingBadge.textContent = '--ms';
+        this.el.hudPingBadge.className = 'hud-ping-badge';
+      } else {
+        this.el.hudPingBadge.textContent = `${ms}ms`;
+        this.el.hudPingBadge.className = `hud-ping-badge${ms > 160 ? ' bad' : ms > 85 ? ' warn' : ''}`;
+      }
+    }
+    if (isConnected && this.el.onlineStatusPill && this.el.onlineScreen && !this.el.onlineScreen.hidden) {
+      const lang = this.settings.get('language');
+      this.el.onlineStatusPill.textContent = `${t(lang, 'onlineConnected').toUpperCase()}${ms != null ? ` · ${ms}ms` : ''}`;
+    }
+  }
+
+  renderOnlineLobby(lobby) {
+    const lang = this.settings.get('language');
+    const isHost = lobby.role !== 'guest';
+    const connected = lobby.netState === 'connected';
+    const inRoom = lobby.netState === 'hosting' || lobby.netState === 'joining' || connected;
+
+    // 1. Status pill & text
+    if (this.el.onlineStatusPill) {
+      const pillText =
+        connected
+          ? `${t(lang, 'onlineConnected').toUpperCase()}${lobby.pingMs != null ? ` · ${lobby.pingMs}ms` : ''}`
+          : lobby.netState === 'hosting'
+            ? `HOST · ${lobby.roomCode}`
+            : lobby.netState === 'joining'
+              ? `JOIN · ${lobby.roomCode}`
+              : lobby.netState === 'error'
+                ? 'ERROR'
+                : 'OFFLINE';
+      this.el.onlineStatusPill.textContent = pillText;
+      this.el.onlineStatusPill.className = `online-status-pill ${lobby.netState || ''}`;
+    }
+
+    if (this.el.onlineStatusText) {
+      this.el.onlineStatusText.textContent = lobby.statusDetail || '';
+    }
+
+    // 2. Entry vs Active room panel
+    if (this.el.onlineEntryControls) this.el.onlineEntryControls.hidden = inRoom;
+    if (this.el.onlineActiveRoom) this.el.onlineActiveRoom.hidden = !inRoom;
+    if (this.el.onlineRoomCodeDisplay) {
+      this.el.onlineRoomCodeDisplay.textContent = lobby.roomCode || '----';
+    }
+
+    // 3. Header Primary Action Button (Host: Start Fight / Guest: Ready!)
+    if (this.el.onlineActionBtn) {
+      if (!connected) {
+        this.el.onlineActionBtn.hidden = true;
+      } else {
+        this.el.onlineActionBtn.hidden = false;
+        if (isHost) {
+          this.el.onlineActionBtn.textContent = t(lang, 'onlineStartMatch');
+          this.el.onlineActionBtn.disabled = false;
+        } else {
+          this.el.onlineActionBtn.textContent = lobby.guestReady ? t(lang, 'onlineReadyDone') : t(lang, 'onlineReady');
+          this.el.onlineActionBtn.disabled = false;
+        }
+      }
+    }
+
+    // 4. Live Versus Matchup Strip
+    if (this.el.onlineVsStrip) {
+      const hostDef = getFighterById(lobby.hostFighterId || 'davis');
+      const guestDef = getFighterById(lobby.guestFighterId || 'firen');
+      const hostBadge = connected ? (isHost ? 'YOU · READY' : 'HOST') : (isHost ? 'YOU' : 'HOST');
+      const guestBadge = connected
+        ? (lobby.guestReady ? t(lang, 'onlineReadyDone') : (!isHost ? 'YOU' : 'CONNECTED'))
+        : t(lang, 'onlineWaiting');
+
+      this.el.onlineVsStrip.innerHTML = `
+        <div class="online-player-slot ready">
+          <img class="online-slot-avatar" src="${this.getPortrait(hostDef)}" alt="${hostDef.name}" />
+          <div class="online-slot-info">
+            <span class="online-slot-role">${t(lang, 'onlineHostLabel')}</span>
+            <strong class="online-slot-name">${lang === 'zh' ? hostDef.nameZh : hostDef.name}</strong>
+            <span class="online-slot-badge ok">${hostBadge}</span>
+          </div>
+        </div>
+        <div class="online-vs-badge">${lobby.format === 'coop' ? 'CO-OP' : 'VS'}</div>
+        <div class="online-player-slot ${connected ? (lobby.guestReady ? 'ready' : '') : 'waiting'}">
+          <img class="online-slot-avatar" src="${this.getPortrait(guestDef)}" alt="${guestDef.name}" />
+          <div class="online-slot-info">
+            <span class="online-slot-role">${t(lang, 'onlineGuestLabel')}</span>
+            <strong class="online-slot-name">${connected ? (lang === 'zh' ? guestDef.nameZh : guestDef.name) : '---'}</strong>
+            <span class="online-slot-badge ${connected && lobby.guestReady ? 'ok' : ''}">${guestBadge}</span>
+          </div>
+        </div>
+      `;
+    }
+
+    // 5. Match Format pills (Host controls, Guest views live)
+    document.querySelectorAll('#online-format-pills .seg-btn').forEach((btn) => {
+      btn.classList.toggle('active', btn.dataset.oformat === lobby.format);
+      btn.disabled = !isHost && connected;
+    });
+
+    // 6. Local Fighter Picker Grid
+    const unlocked = this.settings.get('unlockBosses');
+    const available = FIGHTERS.filter((f) => !f.hidden || unlocked);
+    const myFighterId = isHost ? lobby.hostFighterId : lobby.guestFighterId;
+    if (this.el.onlineRosterHint) {
+      this.el.onlineRosterHint.textContent = `${available.length} / ${FIGHTERS.length}`;
+    }
+    if (this.el.onlineFighterGrid) {
+      this.el.onlineFighterGrid.innerHTML = available
+        .map(
+          (f) => `
+          <button type="button" class="fighter-tile ${f.id === myFighterId ? 'selected' : ''} ${f.category === 'boss' ? 'boss-tile' : ''}" data-ofid="${f.id}">
+            <img src="${this.getPortrait(f)}" alt="${f.name}" />
+            <strong>${lang === 'zh' ? f.nameZh : f.name}</strong>
+          </button>`
+        )
+        .join('');
+
+      this.el.onlineFighterGrid.querySelectorAll('.fighter-tile').forEach((tile) => {
+        tile.addEventListener('click', () => {
+          this.cb.onClickSfx?.();
+          this.cb.onOnlinePickFighter?.(tile.dataset.ofid);
+        });
+      });
+    }
+
+    // 7. Stage Picker Grid (Host picks, Guest sees live highlight)
+    if (this.el.onlineStageHeading) {
+      this.el.onlineStageHeading.textContent = !isHost && connected ? t(lang, 'onlineStageHostOnly') : t(lang, 'selectStage');
+    }
+    if (this.el.onlineStageGrid) {
+      this.el.onlineStageGrid.classList.toggle('readonly', !isHost && connected);
+      this.el.onlineStageGrid.innerHTML = STAGES.map(
+        (st) => `
+        <button type="button" class="stage-card ${st.id === lobby.stageId ? 'selected' : ''}" data-osid="${st.id}">
+          <img class="stage-thumb" src="${STAGE_THUMBS[st.id] || ''}" alt="${st.name}" />
+          <span class="stage-name">${lang === 'zh' ? st.nameZh : st.name}</span>
+        </button>`
+      ).join('');
+
+      if (isHost || !connected) {
+        this.el.onlineStageGrid.querySelectorAll('.stage-card').forEach((card) => {
+          card.addEventListener('click', () => {
+            this.cb.onClickSfx?.();
+            this.cb.onOnlinePickStage?.(card.dataset.osid);
+          });
+        });
+      }
+    }
   }
 }

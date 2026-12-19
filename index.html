@@ -28,6 +28,7 @@
           <div class="hud-timer-box">
             <span id="hud-mode-tag" class="hud-mode-tag">VS</span>
             <span id="hud-timer" class="hud-timer">00:00</span>
+            <span id="hud-ping-badge" class="hud-ping-badge" hidden>--ms</span>
           </div>
           <div class="hud-quick-actions">
             <button id="btn-hud-duo" class="hud-icon-btn" type="button" title="Switch Layout / Duo Mode" aria-label="Switch Layout">DUO</button>
@@ -146,8 +147,16 @@
             </span>
             <span class="mode-arrow">→</span>
           </button>
-          <button class="mode-card" type="button" data-mode="stage">
+          <button class="mode-card mode-card-online" type="button" data-mode="online">
             <span class="mode-index">02</span>
+            <span class="mode-body">
+              <strong data-i18n="onlineMode">Online Battle</strong>
+              <small data-i18n="onlineDesc">Play 1v1 or 2v2 Co-op with friends via Room Code or Invite Link</small>
+            </span>
+            <span class="mode-arrow">→</span>
+          </button>
+          <button class="mode-card" type="button" data-mode="stage">
+            <span class="mode-index">03</span>
             <span class="mode-body">
               <strong data-i18n="stageMode">Stage Mode</strong>
               <small data-i18n="stageDesc">Side-scrolling waves, items &amp; boss battles</small>
@@ -155,7 +164,7 @@
             <span class="mode-arrow">→</span>
           </button>
           <button class="mode-card" type="button" data-mode="championship">
-            <span class="mode-index">03</span>
+            <span class="mode-index">04</span>
             <span class="mode-body">
               <strong data-i18n="championship">Championship</strong>
               <small data-i18n="champDesc">8-fighter elimination bracket tournament</small>
@@ -163,7 +172,7 @@
             <span class="mode-arrow">→</span>
           </button>
           <button class="mode-card" type="button" data-mode="training">
-            <span class="mode-index">04</span>
+            <span class="mode-index">05</span>
             <span class="mode-body">
               <strong data-i18n="training">Training Dojo</strong>
               <small data-i18n="trainingDesc">Practice combos, specials &amp; inspect hitboxes</small>
@@ -171,7 +180,7 @@
             <span class="mode-arrow">→</span>
           </button>
           <button class="mode-card" type="button" data-mode="demo">
-            <span class="mode-index">05</span>
+            <span class="mode-index">06</span>
             <span class="mode-body">
               <strong data-i18n="demoMode">Demo Battle</strong>
               <small data-i18n="demoDesc">Watch live AI vs AI showcase match</small>
@@ -235,6 +244,92 @@
       </div>
     </section>
 
+    <!-- ================= SCREEN 3: ONLINE BATTLE LOBBY (SERVERLESS P2P) ================= -->
+    <section id="screen-online" class="overlay-screen online-screen" hidden>
+      <header class="screen-header">
+        <button id="btn-online-back" class="ghost-btn" type="button" data-i18n="back">Back</button>
+        <div class="online-title-wrap">
+          <h2 class="screen-title" data-i18n="onlineTitle">Online Battle (P2P)</h2>
+          <span id="online-status-pill" class="online-status-pill">OFFLINE</span>
+        </div>
+        <button id="btn-online-action" class="primary-btn" type="button" hidden data-i18n="onlineStartMatch">Start Online Fight</button>
+      </header>
+
+      <div class="online-body">
+        <!-- Left Column: Room Connect + Matchup Cards + Format -->
+        <div class="online-col-room">
+          <!-- Room Creation / Join Panel -->
+          <div class="inspector-panel online-room-card">
+            <div id="online-entry-controls" class="online-entry-controls">
+              <button id="btn-online-create" class="primary-btn online-big-btn" type="button" data-i18n="onlineCreateRoom">Create Room</button>
+              <div class="online-divider"><span>OR</span></div>
+              <div class="online-join-row">
+                <input id="input-online-code" type="text" maxlength="6" autocomplete="off" autocapitalize="characters" spellcheck="false" class="text-input online-code-input" placeholder="4-CHAR CODE" />
+                <button id="btn-online-join" class="ghost-btn online-join-btn" type="button" data-i18n="onlineJoinRoom">Join Room</button>
+              </div>
+            </div>
+
+            <div id="online-active-room" class="online-active-room" hidden>
+              <div class="online-code-banner">
+                <span class="muted-meta" data-i18n="onlineRoomCode">Room Code</span>
+                <strong id="online-room-code-display" class="online-room-code-value">----</strong>
+              </div>
+              <div class="online-share-actions">
+                <button id="btn-online-copy-link" class="primary-btn" type="button" data-i18n="onlineCopyLink">Copy Invite Link</button>
+                <button id="btn-online-share" class="ghost-btn" type="button" data-i18n="onlineShare">Share</button>
+                <button id="btn-online-leave" class="danger-btn" type="button" data-i18n="onlineLeave">Leave Room</button>
+              </div>
+            </div>
+
+            <p id="online-status-text" class="online-status-text"></p>
+
+            <!-- Collapsible Direct Code (Zero-Server Manual SDP Copy/Paste Backup) -->
+            <details id="online-manual-details" class="online-manual-box">
+              <summary data-i18n="onlineDirectFallback">Direct Code (No Server Fallback)</summary>
+              <p class="muted-meta" data-i18n="onlineDirectHint">Works even on strict networks if cloud room codes cannot connect.</p>
+              <div class="online-manual-actions">
+                <button id="btn-manual-offer" class="ghost-btn" type="button">1. Host: Create Offer</button>
+                <button id="btn-manual-accept" class="ghost-btn" type="button">2. Guest: Accept Offer</button>
+                <button id="btn-manual-finish" class="primary-btn" type="button">3. Host: Apply Answer</button>
+              </div>
+              <textarea id="input-manual-sdp" class="text-input online-manual-textarea" rows="3" placeholder="Paste Offer or Answer code here..."></textarea>
+            </details>
+          </div>
+
+          <!-- Live 2-Player Versus Preview Strip -->
+          <div id="online-vs-strip" class="inspector-panel online-vs-strip"></div>
+
+          <!-- Online Match Format -->
+          <div class="inspector-panel">
+            <div class="option-row">
+              <label data-i18n="matchFormat">Format</label>
+              <div id="online-format-pills" class="pill-group">
+                <button type="button" class="seg-btn active" data-oformat="1v1" data-i18n="onlineFormat1v1">1v1 VS Friend</button>
+                <button type="button" class="seg-btn" data-oformat="coop" data-i18n="onlineFormatCoop">2v2 Co-op vs CPU</button>
+                <button type="button" class="seg-btn" data-oformat="2v2" data-i18n="onlineFormat2v2">2v2 Team Battle</button>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Right Column: Fighter Grid & Stage Picker -->
+        <div class="online-col-pickers">
+          <div class="inspector-panel">
+            <div class="section-label-row">
+              <h3 data-i18n="onlineYourFighter">Your Fighter</h3>
+              <span id="online-roster-hint" class="muted-meta"></span>
+            </div>
+            <div id="online-fighter-grid" class="fighter-grid online-fighter-grid"></div>
+          </div>
+
+          <div class="inspector-panel">
+            <h3 id="online-stage-heading" class="panel-subhead" data-i18n="selectStage">Select Stage</h3>
+            <div id="online-stage-grid" class="stage-grid"></div>
+          </div>
+        </div>
+      </div>
+    </section>
+
     <!-- ================= MODAL: PAUSE & MOVE LIST ================= -->
     <div id="modal-pause" class="modal-backdrop" hidden>
       <div class="modal-card modal-pause-card">
@@ -272,6 +367,7 @@
         <div id="result-bracket" class="result-bracket" hidden></div>
         <div class="modal-actions-row">
           <button id="btn-result-primary" class="primary-btn" type="button" data-i18n="playAgain">Rematch</button>
+          <button id="btn-result-lobby" class="ghost-btn" type="button" hidden data-i18n="onlineBackLobby">Online Lobby</button>
           <button id="btn-result-menu" class="ghost-btn" type="button" data-i18n="quitMenu">Main Menu</button>
         </div>
       </div>

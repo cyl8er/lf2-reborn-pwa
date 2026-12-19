@@ -12,7 +12,14 @@ let NEXT_UID = 1;
 export class GameEngine {
   constructor(settings, callbacks = {}) {
     this.settings = settings;
-    this.onSfx = callbacks.onSfx || (() => {});
+    this.rawOnSfx = callbacks.onSfx || (() => {});
+    this.netSfxQueue = [];
+    this.onSfx = (name) => {
+      this.rawOnSfx(name);
+      if (this.netSfxQueue.length < 8 && !this.netSfxQueue.includes(name)) {
+        this.netSfxQueue.push(name);
+      }
+    };
     this.onHaptic = callbacks.onHaptic || (() => {});
     this.onMatchEnd = callbacks.onMatchEnd || (() => {});
     this.onBanner = callbacks.onBanner || (() => {});
@@ -2190,5 +2197,224 @@ export class GameEngine {
     if (!this.settings.get('screenShake')) return;
     this.shakeTime = Math.max(this.shakeTime, time);
     this.shakeMag = Math.max(this.shakeMag, mag);
+  }
+
+  // === HOST-AUTHORITATIVE ONLINE SNAPSHOT EXPORT (compact ~650B per 30Hz tick) ===
+  exportNetworkSnapshot() {
+    const r = (n) => Math.round((n || 0) * 10) / 10;
+    const sfx = this.netSfxQueue.length > 0 ? this.netSfxQueue.splice(0) : null;
+
+    return {
+      tk: this.tickCount,
+      mt: this.matchTimeTicks,
+      st: this.stage.id,
+      cx: r(this.cameraX),
+      sh: this.shakeTime > 0 ? [this.shakeTime, r(this.shakeMag)] : 0,
+      go: this.showGoArrow ? 1 : 0,
+      mo: this.matchOver ? 1 : 0,
+      wt: this.winnerTeam,
+      f: this.fighters.map((f) => [
+        f.uid,
+        f.id,
+        f.team,
+        f.control,
+        f.label,
+        f.isClone ? 1 : 0,
+        r(f.x),
+        r(f.y),
+        r(f.z),
+        r(f.vy),
+        f.facing,
+        Math.round(f.hp),
+        Math.round(f.darkHp),
+        f.maxHp,
+        Math.round(f.mp),
+        f.maxMp,
+        f.state,
+        f.stateElapsed || 0,
+        f.comboStep || 0,
+        f.comboCount || 0,
+        f.comboDisplayTimer || 0,
+        f.isDashJump ? 1 : 0,
+        f.hitFlashTimer || 0,
+        f.invulnTimer || 0,
+        f.invisTimer || 0,
+        f.shieldTimer || 0,
+        f.burnTimer || 0,
+        f.specialArmTimer || 0,
+        f.activeSpecial ? f.activeSpecial.comboKey : '',
+        f.heldItem ? f.heldItem.id : '',
+      ]),
+      p: this.projectiles.map((p) => [
+        p.uid, r(p.x), r(p.y), r(p.z), r(p.vx), p.radius, p.element, p.effectKey || '', p.age || 0, p.color || '',
+      ]),
+      it: this.items.map((it) => [
+        it.uid, it.id, r(it.x), r(it.y), r(it.z), r(it.vx), it.thrownByTeam || 0,
+      ]),
+      h: this.hazards.map((h) => [
+        h.uid, h.kind, h.effectKey || '', r(h.x), r(h.z), h.life, h.maxLife,
+      ]),
+      ef: this.effects.map((e) => [
+        e.uid, e.effectKey, e.mode, r(e.x), r(e.y), r(e.z), e.facing, e.age, e.ticksPerFrame, e.maxAge, e.fade ? 1 : 0,
+      ]),
+      bm: this.beams.map((b) => [
+        r(b.x), r(b.y), r(b.z), b.facing, b.range, b.effectKey || '', b.life, b.maxLife,
+      ]),
+      rg: this.aoeRings.filter((x) => x.subtleOnly).map((x) => [
+        r(x.x), r(x.y), r(x.z), r(x.radius), x.color, x.life, x.maxLife,
+      ]),
+      ft: this.floatingTexts.slice(-16).map((t) => [
+        r(t.x), r(t.y), r(t.z), t.text, t.color, t.life, t.maxLife,
+      ]),
+      pt: this.particles.slice(-28).map((pt) => [
+        r(pt.x), r(pt.y), r(pt.z), pt.color, Math.round(pt.size), pt.life, pt.maxLife,
+      ]),
+      sfx,
+    };
+  }
+
+  // === GUEST INTERPOLATED SNAPSHOT APPLY ===
+  applyNetworkSnapshot(snap) {
+    if (!snap) return;
+
+    if (snap.st && this.stage?.id !== snap.st) {
+      this.stage = getStageById(snap.st);
+      this.preloadStageAndFighters(this.stage, (snap.f || []).map((a) => a[1]));
+    }
+
+    this.prevCameraX = this.cameraX;
+    this.cameraX = snap.cx ?? this.cameraX;
+    this.tickCount = snap.tk ?? this.tickCount;
+    this.matchTimeTicks = snap.mt ?? this.matchTimeTicks;
+    if (Array.isArray(snap.sh)) {
+      this.shakeTime = snap.sh[0];
+      this.shakeMag = snap.sh[1];
+    } else {
+      this.shakeTime = 0;
+      this.shakeMag = 0;
+    }
+    this.showGoArrow = Boolean(snap.go);
+    this.matchOver = Boolean(snap.mo);
+    this.winnerTeam = snap.wt;
+
+    const prevFighters = new Map(this.fighters.map((f) => [f.uid, f]));
+    const newFighterIds = [];
+    this.fighters = (snap.f || []).map((a) => {
+      const uid = a[0];
+      const id = a[1];
+      const existing = prevFighters.get(uid);
+      if (!existing || existing.id !== id) {
+        newFighterIds.push(id);
+      }
+      const def = existing && existing.id === id ? existing.def : getFighterById(id);
+      const prevX = existing ? existing.x : a[6];
+      const prevY = existing ? existing.y : a[7];
+      const prevZ = existing ? existing.z : a[8];
+      return {
+        uid,
+        id,
+        def,
+        team: a[2],
+        control: a[3],
+        label: a[4],
+        isClone: Boolean(a[5]),
+        x: a[6],
+        y: a[7],
+        z: a[8],
+        prevX,
+        prevY,
+        prevZ,
+        vy: a[9],
+        facing: a[10],
+        hp: a[11],
+        darkHp: a[12],
+        maxHp: a[13],
+        mp: a[14],
+        maxMp: a[15],
+        state: a[16],
+        stateElapsed: a[17],
+        comboStep: a[18],
+        comboCount: a[19],
+        comboDisplayTimer: a[20],
+        isDashJump: Boolean(a[21]),
+        hitFlashTimer: a[22],
+        invulnTimer: a[23],
+        invisTimer: a[24],
+        shieldTimer: a[25],
+        burnTimer: a[26],
+        specialArmTimer: a[27],
+        activeSpecial: a[28] ? { comboKey: a[28] } : null,
+        heldItem: a[29] && ITEMS[a[29]] ? ITEMS[a[29]] : null,
+      };
+    });
+    if (newFighterIds.length > 0 && this.stage) {
+      this.preloadStageAndFighters(this.stage, newFighterIds);
+    }
+
+    const prevProjs = new Map(this.projectiles.map((p) => [p.uid, p]));
+    this.projectiles = (snap.p || []).map((a) => {
+      const ex = prevProjs.get(a[0]);
+      return {
+        uid: a[0],
+        x: a[1], y: a[2], z: a[3],
+        prevX: ex ? ex.x : a[1],
+        prevY: ex ? ex.y : a[2],
+        prevZ: ex ? ex.z : a[3],
+        vx: a[4],
+        radius: a[5],
+        element: a[6],
+        effectKey: a[7],
+        age: a[8],
+        color: a[9],
+      };
+    });
+
+    const prevItems = new Map(this.items.map((it) => [it.uid, it]));
+    this.items = (snap.it || []).map((a) => {
+      const ex = prevItems.get(a[0]);
+      const def = ITEMS[a[1]] || ITEMS.bat;
+      return {
+        uid: a[0],
+        id: a[1],
+        def,
+        x: a[2], y: a[3], z: a[4],
+        prevX: ex ? ex.x : a[2],
+        prevY: ex ? ex.y : a[3],
+        prevZ: ex ? ex.z : a[4],
+        vx: a[5],
+        thrownByTeam: a[6] || null,
+      };
+    });
+
+    this.hazards = (snap.h || []).map((a) => ({
+      uid: a[0], kind: a[1], effectKey: a[2], x: a[3], z: a[4], life: a[5], maxLife: a[6],
+    }));
+
+    this.effects = (snap.ef || []).map((a) => ({
+      uid: a[0], effectKey: a[1], mode: a[2], x: a[3], y: a[4], z: a[5],
+      facing: a[6], age: a[7], ticksPerFrame: a[8], maxAge: a[9], fade: Boolean(a[10]),
+    }));
+
+    this.beams = (snap.bm || []).map((a) => ({
+      x: a[0], y: a[1], z: a[2], facing: a[3], range: a[4], effectKey: a[5], life: a[6], maxLife: a[7],
+    }));
+
+    this.aoeRings = (snap.rg || []).map((a) => ({
+      x: a[0], y: a[1], z: a[2], radius: a[3], color: a[4], life: a[5], maxLife: a[6], subtleOnly: true,
+    }));
+
+    this.floatingTexts = (snap.ft || []).map((a) => ({
+      x: a[0], y: a[1], z: a[2], text: a[3], color: a[4], life: a[5], maxLife: a[6],
+    }));
+
+    this.particles = (snap.pt || []).map((a) => ({
+      x: a[0], y: a[1], z: a[2], color: a[3], size: a[4], life: a[5], maxLife: a[6],
+    }));
+
+    if (Array.isArray(snap.sfx)) {
+      for (const name of snap.sfx) {
+        this.rawOnSfx(name);
+      }
+    }
   }
 }

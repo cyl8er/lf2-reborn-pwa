@@ -24,7 +24,7 @@ export class CanvasRenderer {
     this.cssH = cssH;
   }
 
-  render(engine, alpha = 1) {
+  render(engine, alpha = 1, localControl = 'p1') {
     const ctx = this.ctx;
     const smooth = this.settings.get('smoothMotion');
     const a = smooth ? alpha : 1;
@@ -239,20 +239,20 @@ export class CanvasRenderer {
       ctx.restore();
     }
 
-    // 10. Player Combo Counter
-    const p1 = engine.fighters.find((f) => f.control === 'p1');
-    if (p1 && p1.comboCount >= 2 && p1.comboDisplayTimer > 0) {
+    // 10. Local Player Combo Counter
+    const localFighter = engine.fighters.find((f) => f.control === localControl);
+    if (localFighter && localFighter.comboCount >= 2 && localFighter.comboDisplayTimer > 0) {
       ctx.save();
-      const pulse = 1 + Math.min(0.22, p1.comboCount * 0.03);
+      const pulse = 1 + Math.min(0.22, localFighter.comboCount * 0.03);
       ctx.translate(48, 138);
       ctx.scale(pulse, pulse);
       ctx.textAlign = 'left';
       ctx.font = '900 26px system-ui, -apple-system, sans-serif';
       ctx.strokeStyle = '#090b10';
       ctx.lineWidth = 5;
-      ctx.strokeText(`${p1.comboCount} HIT!`, 0, 0);
+      ctx.strokeText(`${localFighter.comboCount} HIT!`, 0, 0);
       ctx.fillStyle = '#f59e0b';
-      ctx.fillText(`${p1.comboCount} HIT!`, 0, 0);
+      ctx.fillText(`${localFighter.comboCount} HIT!`, 0, 0);
       ctx.restore();
     }
 

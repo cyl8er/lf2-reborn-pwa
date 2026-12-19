@@ -1,4 +1,4 @@
-const CACHE_NAME = 'lf2-reborn-pwa-v8';
+const CACHE_NAME = 'lf2-reborn-pwa-v9';
 
 const APP_SHELL = [
   './',
@@ -20,6 +20,7 @@ const APP_SHELL = [
   './src/engine/physics.js',
   './src/engine/ai.js',
   './src/engine/gameEngine.js',
+  './src/net/onlineManager.js',
   './src/render/assetLoader.js',
   './src/render/spriteRenderer.js',
   './src/render/stageRenderer.js',
